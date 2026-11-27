@@ -51,6 +51,22 @@ namespace DSTU.VTVL.PhysicsCore
         /// <summary>Угол крена Gamma (радианы)</summary>
         public double Roll;
 
+        /// <summary>Единичный 3D-вектор продольной оси ракеты (нос вверх) в мировой ИСК без закручивания</summary>
+        public double BodyAxisX;
+        public double BodyAxisY;
+        public double BodyAxisZ;
+
+        /// <summary>Компоненты угловой скорости оси корпуса (рад/с) для плавного 2-го порядка</summary>
+        public double BodyRateX;
+        public double BodyRateY;
+        public double BodyRateZ;
+
+        /// <summary>Зафиксированный азимут курса миссии Pad A -> Pad B (рад, без рыскания в полёте)</summary>
+        public double MissionAzimuthRad;
+
+        /// <summary>Пиковая угловая скорость переориентации оси за полёт (рад/с)</summary>
+        public double MaxBodyAxisRateRadPerSec;
+
         // -------------------------------------------------------------
         // 10-12. Угловые скорости вращения вокруг связанных осей (рад/с)
         // -------------------------------------------------------------
@@ -131,6 +147,42 @@ namespace DSTU.VTVL.PhysicsCore
         /// <summary>Величина сжатия штока посадочных амортизаторов (м)</summary>
         public double LegStroke;
 
+        /// <summary>Скорость логарифмического приземного ветра по оси X (м/с, ИСС-5)</summary>
+        public double WindSpeedX;
+
+        /// <summary>Составляющая ветра по оси Z (м/с)</summary>
+        public double WindSpeedZ;
+
+        /// <summary>Полная скорость ветра |W| (м/с)</summary>
+        public double TotalWindSpeed;
+
+        /// <summary>Направление (азимут) ветра в градусах [0..360)</summary>
+        public double WindDirectionDeg;
+
+        /// <summary>Предикторная координата баллистического падения X (м, КР-6)</summary>
+        public double PredictedImpactX;
+
+        /// <summary>Предикторная координата баллистического падения Z (м, 3D)</summary>
+        public double PredictedImpactZ;
+
+        /// <summary>Локальная высота рельефа прямо под ракетой (м)</summary>
+        public double TerrainHeightUnderRocket;
+
+        /// <summary>Высота ракеты над локальным рельефом AGL (м)</summary>
+        public double AltitudeAGL;
+
+        /// <summary>Горизонтальная дистанция до активной цели Pad B (м)</summary>
+        public double TargetDistanceHoriz;
+
+        /// <summary>Азимут направления на цель Pad B (град)</summary>
+        public double TargetAzimuthDeg;
+
+        /// <summary>Прогресс выпуска посадочных опор [0..1]</summary>
+        public double LandingGearDeployProgress;
+
+        /// <summary>Флаг режима гиперзвукового планирования Belly-Flop</summary>
+        public bool IsBellyFlopActive;
+
         /// <summary>Флаг: оторвалась ли ракета от стартового стола</summary>
         public bool HasLiftoff;
 
@@ -178,8 +230,16 @@ namespace DSTU.VTVL.PhysicsCore
 
             // Вертикальное положение носом вверх (90 градусов)
             Pitch = Math.PI / 2.0;
-            Yaw = 0.0;
+            MissionAzimuthRad = Math.Atan2(RocketParameters.TargetPadZ, RocketParameters.TargetPadX);
+            Yaw = MissionAzimuthRad;
             Roll = 0.0;
+            BodyAxisX = 0.0;
+            BodyAxisY = 1.0;
+            BodyAxisZ = 0.0;
+            BodyRateX = 0.0;
+            BodyRateY = 0.0;
+            BodyRateZ = 0.0;
+            MaxBodyAxisRateRadPerSec = 0.0;
 
             AngularVelPitch = 0.0;
             AngularVelYaw = 0.0;
@@ -209,6 +269,19 @@ namespace DSTU.VTVL.PhysicsCore
             GravityJ2_Radial = 0.0;
             GravityJ2_Polar = 0.0;
             LegStroke = 0.0;
+            WindSpeedX = 0.0;
+            WindSpeedZ = 0.0;
+            TotalWindSpeed = 0.0;
+            WindDirectionDeg = 0.0;
+            PredictedImpactX = 0.0;
+            PredictedImpactZ = 0.0;
+            TerrainHeightUnderRocket = 0.0;
+            AltitudeAGL = 0.0;
+            TargetDistanceHoriz = Math.Sqrt(RocketParameters.TargetPadX * RocketParameters.TargetPadX + RocketParameters.TargetPadZ * RocketParameters.TargetPadZ);
+            TargetAzimuthDeg = Math.Atan2(RocketParameters.TargetPadZ, RocketParameters.TargetPadX) * (180.0 / Math.PI);
+            if (TargetAzimuthDeg < 0.0) TargetAzimuthDeg += 360.0;
+            LandingGearDeployProgress = 1.0;
+            IsBellyFlopActive = false;
 
             HasLiftoff = false;
             IsLanded = false;
@@ -223,11 +296,91 @@ namespace DSTU.VTVL.PhysicsCore
         }
 
         /// <summary>
-        /// Глубокое клонирование вектора состояния (необходимо для шагов метода Рунге-Кутты RK4).
+        /// Копирование всех полей вектора состояния без выделения памяти в куче (zero-allocation для RK4).
+        /// </summary>
+        public void CopyFrom(RocketState other)
+        {
+            if (other == null) return;
+
+            Time = other.Time;
+            PosX = other.PosX;
+            PosY = other.PosY;
+            PosZ = other.PosZ;
+            VelX = other.VelX;
+            VelY = other.VelY;
+            VelZ = other.VelZ;
+            Pitch = other.Pitch;
+            Yaw = other.Yaw;
+            Roll = other.Roll;
+            BodyAxisX = other.BodyAxisX;
+            BodyAxisY = other.BodyAxisY;
+            BodyAxisZ = other.BodyAxisZ;
+            BodyRateX = other.BodyRateX;
+            BodyRateY = other.BodyRateY;
+            BodyRateZ = other.BodyRateZ;
+            MissionAzimuthRad = other.MissionAzimuthRad;
+            MaxBodyAxisRateRadPerSec = other.MaxBodyAxisRateRadPerSec;
+            AngularVelPitch = other.AngularVelPitch;
+            AngularVelYaw = other.AngularVelYaw;
+            AngularVelRoll = other.AngularVelRoll;
+            Mass = other.Mass;
+            Fuel = other.Fuel;
+
+            Throttle = other.Throttle;
+            GForce = other.GForce;
+            KinematicAccel = other.KinematicAccel;
+            MachNumber = other.MachNumber;
+            DynamicPressure = other.DynamicPressure;
+            ThrustForce = other.ThrustForce;
+            GimbalAngleDegrees = other.GimbalAngleDegrees;
+            DragForce = other.DragForce;
+            LiftForce = other.LiftForce;
+            LiftForceX = other.LiftForceX;
+            LiftForceY = other.LiftForceY;
+            LiftForceZ = other.LiftForceZ;
+            AngleOfAttackDeg = other.AngleOfAttackDeg;
+            HeatFlux = other.HeatFlux;
+            SkinTemperature = other.SkinTemperature;
+            CoriolisAccelX = other.CoriolisAccelX;
+            CoriolisAccelY = other.CoriolisAccelY;
+            CoriolisAccelZ = other.CoriolisAccelZ;
+            CentrifugalAccelY = other.CentrifugalAccelY;
+            CentrifugalAccelZ = other.CentrifugalAccelZ;
+            GravityJ2_Radial = other.GravityJ2_Radial;
+            GravityJ2_Polar = other.GravityJ2_Polar;
+            LegStroke = other.LegStroke;
+            WindSpeedX = other.WindSpeedX;
+            WindSpeedZ = other.WindSpeedZ;
+            TotalWindSpeed = other.TotalWindSpeed;
+            WindDirectionDeg = other.WindDirectionDeg;
+            PredictedImpactX = other.PredictedImpactX;
+            PredictedImpactZ = other.PredictedImpactZ;
+            TerrainHeightUnderRocket = other.TerrainHeightUnderRocket;
+            AltitudeAGL = other.AltitudeAGL;
+            TargetDistanceHoriz = other.TargetDistanceHoriz;
+            TargetAzimuthDeg = other.TargetAzimuthDeg;
+            LandingGearDeployProgress = other.LandingGearDeployProgress;
+            IsBellyFlopActive = other.IsBellyFlopActive;
+
+            HasLiftoff = other.HasLiftoff;
+            IsLanded = other.IsLanded;
+            IsCrashed = other.IsCrashed;
+            CrashReason = other.CrashReason;
+            MaxAltitude = other.MaxAltitude;
+            IsRcsActive = other.IsRcsActive;
+            IsGridFinsActive = other.IsGridFinsActive;
+            IsHoverslamActive = other.IsHoverslamActive;
+            FlightPhase = other.FlightPhase;
+        }
+
+        /// <summary>
+        /// Глубокое клонирование вектора состояния (необходимо для внешнего сохранения снапшотов).
         /// </summary>
         public RocketState Clone()
         {
-            return (RocketState)this.MemberwiseClone();
+            RocketState copy = new RocketState();
+            copy.CopyFrom(this);
+            return copy;
         }
 
         /// <summary>Полная скорость центра масс |V| (м/с)</summary>

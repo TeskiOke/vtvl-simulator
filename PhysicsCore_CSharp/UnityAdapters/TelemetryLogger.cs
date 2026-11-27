@@ -174,17 +174,22 @@ namespace DSTU.VTVL.UnityAdapters
             IsFlightCompleted = true;
             FlightDuration = (float)s.Time;
             TouchdownVy = (float)s.VelY;
-            TouchdownVx = (float)s.VelX;
-            BargeDistanceError = (float)Math.Abs(s.PosX - RocketParameters.PadB_X);
+            TouchdownVx = (float)Math.Sqrt(s.VelX * s.VelX + s.VelZ * s.VelZ);
+            double dx = s.PosX - RocketParameters.TargetPadX;
+            double dz = s.PosZ - RocketParameters.TargetPadZ;
+            BargeDistanceError = (float)Math.Sqrt(dx * dx + dz * dz);
             FuelBurned = (float)(RocketParameters.PropellantMassInitial - s.Fuel);
 
+            string badge = DifficultySettings.GetProfile(RocketParameters.ActiveDifficulty).ShortBadge;
             if (s.IsLanded)
             {
-                MissionResult = Math.Abs(TouchdownVy) <= 2.0f ? "🏆 МЯГКАЯ ПОСАДКА (PASS)" : "⚠️ ГРУБАЯ ПОСАДКА";
+                MissionResult = Math.Abs(TouchdownVy) <= (float)RocketParameters.MaxTouchdownVy
+                    ? $"🏆 МЯГКАЯ ПОСАДКА [{badge}] (PASS)"
+                    : $"⚠️ ГРУБАЯ ПОСАДКА [{badge}]";
             }
             else
             {
-                MissionResult = $"💥 КРУШЕНИЕ: {s.CrashReason}";
+                MissionResult = $"💥 КРУШЕНИЕ [{badge}]: {s.CrashReason}";
             }
 
             // Записываем финальную точку

@@ -63,32 +63,128 @@ namespace DSTU.VTVL.PhysicsCore
         /// <summary>Максимальная тяга двигателя T_max (Н)</summary>
         public const double ThrustMax = 450000.0; // 450 кН
 
-        /// <summary>Минимальный уровень дросселирования двигателя (40%)</summary>
+        /// <summary>Минимальный уровень дросселирования двигателя при разгоне (40%)</summary>
         public const double ThrottleMin = 0.40;
 
-        /// <summary>Удельный импульс тяги в пустоте / на уровне моря Isp (с)</summary>
+        /// <summary>Глубокое дросселирование центрального посадочного двигателя Raptor на финальном Hoverslam (16%, TWR < 1.0 без зависания)</summary>
+        public const double LandingThrottleMin = 0.16;
+
+        /// <summary>Удельный импульс тяги на уровне моря Isp_sl (с)</summary>
         public const double SpecificImpulse = 300.0;
+
+        /// <summary>Удельный импульс тяги в вакууме Isp_vac (с, метановая ДУ Raptor-класса)</summary>
+        public const double SpecificImpulseVacuum = 385.0;
+
+        /// <summary>
+        /// Возвращает эффективный удельный импульс ДУ (с) в зависимости от высоты над уровнем моря.
+        /// </summary>
+        public static double GetEffectiveIsp(double altitudeM)
+        {
+            if (altitudeM <= 0.0) return SpecificImpulse;
+            AtmosphereData atm = AtmosphereGOST4401.GetData(altitudeM);
+            double vacuumFactor = Math.Max(0.0, Math.Min(1.0, 1.0 - (atm.Pressure / 101325.0)));
+            return SpecificImpulse + (SpecificImpulseVacuum - SpecificImpulse) * vacuumFactor;
+        }
 
         /// <summary>Секундный массовый расход топлива при 100% тяге q_m = T / (Isp * g0) (кг/с)</summary>
         public static readonly double MassFlowRateMax = ThrustMax / (SpecificImpulse * G0); // ~152.957432 кг/с
 
         // -------------------------------------------------------------
-        // Навигационные координаты миссии (A -> C -> B)
+        // Навигационные координаты миссии (A -> C -> B) и случайная генерация цели
         // -------------------------------------------------------------
         /// <summary>Координата X стартового стола Pad A (м)</summary>
         public const double PadA_X = 0.0;
 
-        /// <summary>Координата X целевой посадочной баржи ASDS Pad B (м)</summary>
-        public const double PadB_X = 25270.0; // 25.27 км по дальности
+        /// <summary>Номинальная дистанция B по умолчанию (для обратной совместимости тестов КР-1)</summary>
+        public const double PadB_X = 25270.0;
 
-        /// <summary>Максимально допустимая вертикальная скорость касания (м/с) по регламенту Normal</summary>
-        public const double MaxTouchdownVy = 3.5;
+        /// <summary>Активный уровень сложности симуляции (Easy / Normal / Hard)</summary>
+        public static SimulationDifficulty ActiveDifficulty = SimulationDifficulty.Normal;
+
+        /// <summary>Динамические 3D-координаты активной цели посадки Pad B (м)</summary>
+        public static double TargetPadX = 95000.0;
+        public static double TargetPadY = 0.0;
+        public static double TargetPadZ = 35000.0;
+        public static int MissionSeed = 4201;
+        public static string TargetBiomeName = "Красные Каньоны";
+
+        /// <summary>Преобладающий азимут приземного ветра (рад)</summary>
+        public static double WindAzimuthRad = 0.65;
+
+        /// <summary>Минимальная и максимальная дистанция случайной площадки Pad B для космического профиля SpaceX (м)</summary>
+        public const double RandomTargetMinRangeM = 75000.0;
+        public const double RandomTargetMaxRangeM = 140000.0;
+
+        /// <summary>
+        /// Задаёт конкретные 3D-координаты площадки Pad B и синхронизирует процедурный рельеф.
+        /// </summary>
+        public static void SetMissionTarget(double x, double z, int seed)
+        {
+            MissionSeed = seed;
+            TargetPadX = x;
+            TargetPadZ = z;
+            TargetPadY = WorldTerrainModel.ConfigureMissionWorld(seed, x, z);
+            TargetBiomeName = WorldTerrainModel.GetBiomeNameRu(WorldTerrainModel.PadB_Biome);
+        }
+
+        /// <summary>
+        /// Генерирует новую случайную целевую площадку Pad B в другой части мира (75–140 км, 0..360°)
+        /// и случайный азимут ветра.
+        /// </summary>
+        public static void GenerateRandomMission(int? customSeed = null)
+        {
+            int seed = customSeed ?? Math.Abs(Environment.TickCount ^ Guid.NewGuid().GetHashCode());
+            Random rng = new Random(seed);
+            double range = RandomTargetMinRangeM + rng.NextDouble() * (RandomTargetMaxRangeM - RandomTargetMinRangeM);
+            double azimuthRad = rng.NextDouble() * Math.PI * 2.0;
+            WindAzimuthRad = rng.NextDouble() * Math.PI * 2.0;
+
+            double x = Math.Round(range * Math.Cos(azimuthRad), 1);
+            double z = Math.Round(range * Math.Sin(azimuthRad), 1);
+            SetMissionTarget(x, z, seed);
+        }
+
+        /// <summary>Максимально допустимая вертикальная скорость касания (м/с) по активной сложности</summary>
+        public static double MaxTouchdownVy => DifficultySettings.GetProfile(ActiveDifficulty).MaxVy;
 
         /// <summary>Идеальная скорость мягкой посадки (м/с) по регламенту Normal</summary>
         public const double TargetTouchdownVy = 2.0;
 
-        /// <summary>Максимально допустимая перегрузка конструкции ступени (G)</summary>
-        public const double MaxStructuralGForce = 6.0;
+        /// <summary>Максимально допустимая перегрузка конструкции ступени (G) по активной сложности</summary>
+        public static double MaxStructuralGForce => DifficultySettings.GetProfile(ActiveDifficulty).MaxGForce;
+
+        /// <summary>Допустимый радиус целевой посадочной площадки B (м)</summary>
+        public static double BargeTargetRadius => DifficultySettings.GetProfile(ActiveDifficulty).MaxPadRadiusM;
+
+        /// <summary>Широта полигона ДГТУ (град с.ш., КР-6)</summary>
+        public const double DstuPolygonLatDeg = 47.23;
+
+        /// <summary>Долгота полигона ДГТУ (град в.д., КР-6)</summary>
+        public const double DstuPolygonLonDeg = 39.72;
+
+        /// <summary>Широта космодрома Восточный (град с.ш., КР-6)</summary>
+        public const double VostochnyLatDeg = 51.88;
+
+        /// <summary>Долгота космодрома Восточный (град в.д., КР-6)</summary>
+        public const double VostochnyLonDeg = 128.33;
+
+        // -------------------------------------------------------------
+        // Логарифмический профиль приземного ветра (ИСС-5)
+        // -------------------------------------------------------------
+        /// <summary>Постоянная фон Кармана κ (ИСС-5)</summary>
+        public const double VonKarmanKappa = 0.40;
+
+        /// <summary>Аэродинамическая шероховатость полигона z0 (м, степь/космодром)</summary>
+        public const double DefaultRoughnessZ0 = 0.03;
+
+        /// <summary>Аэродинамическая шероховатость морской поверхности z0 (м, для баржи ASDS)</summary>
+        public const double SeaSurfaceRoughnessZ0 = 0.0002;
+
+        /// <summary>Номинальная скорость ветра на эталонной высоте 10 м (м/с)</summary>
+        public const double DefaultWindSpeed10m = 8.0;
+
+        /// <summary>Включить аэродинамическое возмущение реальным 3D-ветром в ОДУ (активно по умолчанию)</summary>
+        public static bool EnableWindDisturbance = true;
 
         // -------------------------------------------------------------
         // Моменты инерции и центр масс (ИСС-1 / КР-3)
@@ -185,20 +281,20 @@ namespace DSTU.VTVL.PhysicsCore
         public const double MaxSafeHorizontalVelocity = 0.50;
 
         // -------------------------------------------------------------
-        // Спецификация полномасштабной орбитальной ступени VTVL-180t (КР-3, Октябрь 2026)
+        // Спецификация полномасштабной орбитальной ступени VTVL-180t (Паспорт ИСС-1 / КР-3)
         // -------------------------------------------------------------
         public static class Orbital180t
         {
             /// <summary>Полная стартовая масса корабля m0 (кг)</summary>
             public const double TotalMassInitial = 180000.0; // 180 тонн
 
-            /// <summary>Сухая масса конструкции m_dry (кг)</summary>
-            public const double DryMass = 25000.0; // 25 тонн
+            /// <summary>Сухая масса конструкции m_dry (кг, ИСС-1)</summary>
+            public const double DryMass = 15000.0; // 15 тонн
 
-            /// <summary>Начальная масса заправленного топлива (кг)</summary>
-            public const double PropellantMassInitial = 155000.0; // 155 тонн
+            /// <summary>Начальная масса заправленного топлива m_prop (кг, ИСС-1)</summary>
+            public const double PropellantMassInitial = 165000.0; // 165 тонн
 
-            /// <summary>Внешний диаметр фюзеляжа (м)</summary>
+            /// <summary>Внешний диаметр фюзеляжа D (м)</summary>
             public const double Diameter = 4.50;
 
             /// <summary>Эффективный радиус затупления носовой части (м)</summary>
@@ -207,11 +303,14 @@ namespace DSTU.VTVL.PhysicsCore
             /// <summary>Площадь проекции фюзеляжа плашмя для режима Belly-Flop (м²)</summary>
             public const double BellyArea = 225.0;
 
-            /// <summary>Площадь поперечного сечения (м²)</summary>
+            /// <summary>Площадь поперечного сечения S_mid (м²)</summary>
             public const double CrossSectionArea = 15.904;
 
-            /// <summary>Длина корабля (м)</summary>
-            public const double Length = 50.0;
+            /// <summary>Конструкционная длина корабля L (м, исправлено по Паспорту ИСС-1)</summary>
+            public const double Length = 38.0;
+
+            /// <summary>Координата плоскости карданов TVC от донного среза x_g (м)</summary>
+            public const double GimbalPlaneX = 1.0;
 
             /// <summary>Максимальная суммарная тяга кластера ДУ на старте (Н)</summary>
             public const double ThrustMax = 2700000.0; // 2.7 МН (TWR0 = 1.53)
@@ -226,10 +325,85 @@ namespace DSTU.VTVL.PhysicsCore
             public const double DeltaV_Deorbit = 160.0;
 
             /// <summary>Резерв топлива на терминальный маневр и посадку (кг)</summary>
-            public const double LandingReservePropellant = 4500.0;
+            public const double LandingReservePropellant = 3500.0;
 
             /// <summary>Целевая высота опорной орбиты (м)</summary>
             public const double TargetOrbitAltitude = 250000.0; // 250 км
+
+            // Полиномиальные коэффициенты центровки и инерции из Паспорта ИСС-1
+            private const double Sd = 240000.0;
+            private const double C1 = 19.5717;
+            private const double C2 = 2.1329e-5;
+            private const double Bd = 6.2925e6;
+            private const double B1 = 396.31;
+            private const double B2 = 8.1873e-4;
+            private const double B3 = 6.1376e-10;
+            private const double SloshFuelCenterX = 23.19; // Центр баков при несеттлированном топливе (ИСС-1, 17.4–32.3 м)
+
+            /// <summary>
+            /// Первый статический момент масс M1(mu) относительно донного среза (кг·м).
+            /// </summary>
+            private static double GetFirstMoment(double mass, bool unsettledSlosh)
+            {
+                double mu = Math.Max(0.0, mass - DryMass);
+                return unsettledSlosh
+                    ? (Sd + SloshFuelCenterX * mu)
+                    : (Sd + C1 * mu + C2 * mu * mu);
+            }
+
+            /// <summary>
+            /// Координата центра масс x_CG(m) от донного среза сопла (м) по Паспорту ИСС-1.
+            /// 22.50 м (180 т) -> 16.95 м (20.2 т Flip) -> 16.37 м (16.7 т) -> 16.00 м (15 т).
+            /// При unsettledSlosh=true учитывает размазывание остатка топлива вдоль стенок баков (+0.90 м при 20.2 т).
+            /// </summary>
+            public static double GetCenterOfMass(double mass, bool unsettledSlosh = false)
+            {
+                double safeMass = Math.Max(DryMass, mass);
+                return GetFirstMoment(safeMass, unsettledSlosh) / safeMass;
+            }
+
+            /// <summary>
+            /// Плечо вектора тяги TVC от плоскости карданов x_g = 1.0 м (м).
+            /// </summary>
+            public static double GetTvcLeverArm(double mass, bool unsettledSlosh = false)
+            {
+                return GetCenterOfMass(mass, unsettledSlosh) - GimbalPlaneX;
+            }
+
+            /// <summary>
+            /// Продольный момент инерции по крену Jx(m) = 54 944 + 2.42 * mu (кг·м²) по ИСС-1.
+            /// </summary>
+            public static double GetInertiaRoll(double mass)
+            {
+                double mu = Math.Max(0.0, mass - DryMass);
+                return 54944.0 + 2.42 * mu;
+            }
+
+            /// <summary>
+            /// Поперечный момент инерции тангажа/рыскания Jy(m) = Jz(m) (кг·м²) по ИСС-1.
+            /// B(mu) = Bd + b1*mu + b2*mu² + b3*mu³, Jy = B(mu) - M1(mu)² / m.
+            /// </summary>
+            public static double GetInertiaPitch(double mass, bool unsettledSlosh = false)
+            {
+                double safeMass = Math.Max(DryMass, mass);
+                double mu = Math.Max(0.0, safeMass - DryMass);
+                double m1 = GetFirstMoment(safeMass, unsettledSlosh);
+
+                if (unsettledSlosh)
+                {
+                    // Несеттлированная жидкость распределена по полной высоте баков LOX (21.58 м) и CH4 (29.03 м)
+                    const double tankR = 2.20;
+                    double mOx = 0.7826 * mu;
+                    double mFuel = 0.2174 * mu;
+                    double bOx = mOx * ((tankR * tankR) / 4.0 + (7.67 * 7.67) / 12.0 + 21.575 * 21.575);
+                    double bFuel = mFuel * ((tankR * tankR) / 4.0 + (5.75 * 5.75) / 12.0 + 29.03 * 29.03);
+                    double bSlosh = Bd + bOx + bFuel;
+                    return bSlosh - (m1 * m1) / safeMass;
+                }
+
+                double bPoly = Bd + B1 * mu + B2 * mu * mu + B3 * mu * mu * mu;
+                return bPoly - (m1 * m1) / safeMass;
+            }
         }
     }
 }

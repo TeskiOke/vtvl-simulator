@@ -49,8 +49,29 @@ namespace DSTU.VTVL.PhysicsCore
             s.CoriolisAccelX = d.CoriolisAccelX;
             s.CoriolisAccelY = d.CoriolisAccelY;
             s.CoriolisAccelZ = d.CoriolisAccelZ;
+            s.CentrifugalAccelY = d.CentrifugalAccelY;
+            s.CentrifugalAccelZ = d.CentrifugalAccelZ;
             s.GravityJ2_Radial = d.GravityJ2Radial;
             s.GravityJ2_Polar = d.GravityJ2Polar;
+            s.WindSpeedX = d.WindSpeedX;
+            s.WindSpeedZ = d.WindSpeedZ;
+            s.TotalWindSpeed = d.TotalWindSpeed;
+            s.WindDirectionDeg = d.WindDirectionDeg;
+            s.TerrainHeightUnderRocket = d.TerrainHeightUnderRocket;
+            s.AltitudeAGL = d.AltitudeAGL;
+
+            DSTU.VTVL.Guidance.TrajectoryPredictor.PredictBallisticImpactXZ(
+                s.PosX, s.PosY, s.PosZ, s.VelX, s.VelY, s.VelZ, RocketParameters.TargetPadY,
+                out double predX, out double predZ);
+            s.PredictedImpactX = predX;
+            s.PredictedImpactZ = predZ;
+
+            double rdx = RocketParameters.TargetPadX - s.PosX;
+            double rdz = RocketParameters.TargetPadZ - s.PosZ;
+            s.TargetDistanceHoriz = Math.Sqrt(rdx * rdx + rdz * rdz);
+            double azDeg = Math.Atan2(rdz, rdx) * (180.0 / Math.PI);
+            if (azDeg < 0.0) azDeg += 360.0;
+            s.TargetAzimuthDeg = azDeg;
             s.Throttle = throttle;
 
             if (s.PosY > 2.0)

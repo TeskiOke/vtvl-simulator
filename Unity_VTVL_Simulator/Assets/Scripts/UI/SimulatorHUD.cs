@@ -237,8 +237,8 @@ namespace DSTU.VTVL.UnityAdapters
                 DrawKeyRow("Space / X", "Полный газ 100% / Отсечка 0%", ref ky, kstep, ctrlX);
                 DrawKeyRow("ПКМ + мышь", "Свободный обзор камеры 360°", ref ky, kstep, ctrlX);
                 DrawKeyRow("Колёсико", "Приблизить / отдалить зум", ref ky, kstep, ctrlX);
-                DrawKeyRow("1 / 2 / 3 / 4", "Камеры (хвост/бок/стол A/баржа)", ref ky, kstep, ctrlX);
-                DrawKeyRow("T / H", "Траектория / Скрыть весь HUD", ref ky, kstep, ctrlX);
+                DrawKeyRow("1..6", "Камеры (обзор / стол A / баржа / борт)", ref ky, kstep, ctrlX);
+                DrawKeyRow("T / H / F1", "Траектория / Горизонт / Скрыть HUD", ref ky, kstep, ctrlX);
                 DrawKeyRow("R", "Сброс на стартовый стол A", ref ky, kstep, ctrlX);
             }
 

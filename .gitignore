@@ -41,12 +41,12 @@ ehthumbs.db
 Thumbs.db
 
 # Единая папка всей документации и служебных материалов
-Docs/
-Source_Documents/
-DGTY_SOFT/
-Project_Management/
-Simulation_Web/
-Scripts/
+/Docs/
+/Source_Documents/
+/DGTY_SOFT/
+/Project_Management/
+/Simulation_Web/
+/Scripts/
 
 # Веб-страницы, отчеты и браузерные файлы
 *.html

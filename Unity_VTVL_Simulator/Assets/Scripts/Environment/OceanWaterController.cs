@@ -37,11 +37,13 @@ namespace DSTU.VTVL.Visuals
         private Vector3[] _displacedVertices;
         private Vector3[] _normals;
         private Material _waterMaterial;
+        private Camera _mainCamera;
 
         private void Awake()
         {
             SetupWaterMesh();
             SetupWaterMaterial();
+            _mainCamera = Camera.main;
         }
 
         private void SetupWaterMesh()
@@ -112,9 +114,17 @@ namespace DSTU.VTVL.Visuals
             {
                 _waterMaterial = new Material(standardShader);
                 _waterMaterial.name = "OceanWater_PBR";
-                _waterMaterial.color = DeepWaterColor;
-                _waterMaterial.SetFloat("_Metallic", 0.15f);
-                _waterMaterial.SetFloat("_Glossiness", 0.94f); // Высокий зеркальный блеск для отражения солнца
+                _waterMaterial.color = new Color(0.78f, 0.90f, 0.98f, 1f);
+                var (foamAlbedo, rippleNormal) = ProceduralTextureGenerator.CreateOceanNormalAndFoamTextures();
+                ProceduralTextureGenerator.ApplyPbrMaps(
+                    _waterMaterial,
+                    foamAlbedo,
+                    rippleNormal,
+                    null,
+                    metallic: 0.16f,
+                    smoothness: 0.93f,
+                    bumpScale: 0.72f,
+                    tiling: new Vector2(8f, 8f));
                 renderer.sharedMaterial = _waterMaterial;
             }
         }
@@ -123,7 +133,14 @@ namespace DSTU.VTVL.Visuals
         {
             if (_baseVertices == null || _waterMesh == null) return;
 
+            if (_mainCamera == null) _mainCamera = Camera.main;
+            if (_mainCamera != null && _mainCamera.transform.position.y > 4000f) return;
+
             float time = Time.time;
+            if (_waterMaterial != null)
+            {
+                _waterMaterial.mainTextureOffset = new Vector2(time * 0.014f, time * 0.009f);
+            }
             int vertCount = _baseVertices.Length;
 
             for (int i = 0; i < vertCount; i++)

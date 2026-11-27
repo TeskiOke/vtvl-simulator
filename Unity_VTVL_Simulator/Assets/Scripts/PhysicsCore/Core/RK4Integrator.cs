@@ -9,6 +9,11 @@ namespace DSTU.VTVL.PhysicsCore
     /// </summary>
     public static class RK4Integrator
     {
+        // Предвыделенные буферы промежуточных состояний (zero-allocation в FixedUpdate)
+        private static readonly RocketState _s2 = new RocketState();
+        private static readonly RocketState _s3 = new RocketState();
+        private static readonly RocketState _s4 = new RocketState();
+
         /// <summary>
         /// Выполняет один шаг интегрирования методом Рунге-Кутты 4-го порядка.
         /// </summary>
@@ -23,40 +28,40 @@ namespace DSTU.VTVL.PhysicsCore
             StateDerivatives k1 = CauchyDerivatives.Evaluate(s, throttle, pitchAngle, isReentryMode);
 
             // Состояние для k2 (шаг на dt/2 по k1)
-            RocketState s2 = s.Clone();
-            s2.PosX += k1.dPosX * dt * 0.5;
-            s2.PosY += k1.dPosY * dt * 0.5;
-            s2.PosZ += k1.dPosZ * dt * 0.5;
-            s2.VelX += k1.dVelX * dt * 0.5;
-            s2.VelY += k1.dVelY * dt * 0.5;
-            s2.VelZ += k1.dVelZ * dt * 0.5;
-            s2.Mass = Math.Max(RocketParameters.DryMass, s2.Mass + k1.dMass * dt * 0.5);
-            s2.Fuel = Math.Max(0.0, s2.Fuel + k1.dFuel * dt * 0.5);
-            StateDerivatives k2 = CauchyDerivatives.Evaluate(s2, throttle, pitchAngle, isReentryMode);
+            _s2.CopyFrom(s);
+            _s2.PosX += k1.dPosX * dt * 0.5;
+            _s2.PosY += k1.dPosY * dt * 0.5;
+            _s2.PosZ += k1.dPosZ * dt * 0.5;
+            _s2.VelX += k1.dVelX * dt * 0.5;
+            _s2.VelY += k1.dVelY * dt * 0.5;
+            _s2.VelZ += k1.dVelZ * dt * 0.5;
+            _s2.Mass = Math.Max(RocketParameters.DryMass, _s2.Mass + k1.dMass * dt * 0.5);
+            _s2.Fuel = Math.Max(0.0, _s2.Fuel + k1.dFuel * dt * 0.5);
+            StateDerivatives k2 = CauchyDerivatives.Evaluate(_s2, throttle, pitchAngle, isReentryMode);
 
             // Состояние для k3 (шаг на dt/2 по k2)
-            RocketState s3 = s.Clone();
-            s3.PosX += k2.dPosX * dt * 0.5;
-            s3.PosY += k2.dPosY * dt * 0.5;
-            s3.PosZ += k2.dPosZ * dt * 0.5;
-            s3.VelX += k2.dVelX * dt * 0.5;
-            s3.VelY += k2.dVelY * dt * 0.5;
-            s3.VelZ += k2.dVelZ * dt * 0.5;
-            s3.Mass = Math.Max(RocketParameters.DryMass, s3.Mass + k2.dMass * dt * 0.5);
-            s3.Fuel = Math.Max(0.0, s3.Fuel + k2.dFuel * dt * 0.5);
-            StateDerivatives k3 = CauchyDerivatives.Evaluate(s3, throttle, pitchAngle, isReentryMode);
+            _s3.CopyFrom(s);
+            _s3.PosX += k2.dPosX * dt * 0.5;
+            _s3.PosY += k2.dPosY * dt * 0.5;
+            _s3.PosZ += k2.dPosZ * dt * 0.5;
+            _s3.VelX += k2.dVelX * dt * 0.5;
+            _s3.VelY += k2.dVelY * dt * 0.5;
+            _s3.VelZ += k2.dVelZ * dt * 0.5;
+            _s3.Mass = Math.Max(RocketParameters.DryMass, _s3.Mass + k2.dMass * dt * 0.5);
+            _s3.Fuel = Math.Max(0.0, _s3.Fuel + k2.dFuel * dt * 0.5);
+            StateDerivatives k3 = CauchyDerivatives.Evaluate(_s3, throttle, pitchAngle, isReentryMode);
 
             // Состояние для k4 (полный шаг на dt по k3)
-            RocketState s4 = s.Clone();
-            s4.PosX += k3.dPosX * dt;
-            s4.PosY += k3.dPosY * dt;
-            s4.PosZ += k3.dPosZ * dt;
-            s4.VelX += k3.dVelX * dt;
-            s4.VelY += k3.dVelY * dt;
-            s4.VelZ += k3.dVelZ * dt;
-            s4.Mass = Math.Max(RocketParameters.DryMass, s4.Mass + k3.dMass * dt);
-            s4.Fuel = Math.Max(0.0, s4.Fuel + k3.dFuel * dt);
-            StateDerivatives k4 = CauchyDerivatives.Evaluate(s4, throttle, pitchAngle, isReentryMode);
+            _s4.CopyFrom(s);
+            _s4.PosX += k3.dPosX * dt;
+            _s4.PosY += k3.dPosY * dt;
+            _s4.PosZ += k3.dPosZ * dt;
+            _s4.VelX += k3.dVelX * dt;
+            _s4.VelY += k3.dVelY * dt;
+            _s4.VelZ += k3.dVelZ * dt;
+            _s4.Mass = Math.Max(RocketParameters.DryMass, _s4.Mass + k3.dMass * dt);
+            _s4.Fuel = Math.Max(0.0, _s4.Fuel + k3.dFuel * dt);
+            StateDerivatives k4 = CauchyDerivatives.Evaluate(_s4, throttle, pitchAngle, isReentryMode);
 
             // Взвешенное суммирование RK4: Y_{n+1} = Y_n + (dt / 6) * (k1 + 2*k2 + 2*k3 + k4)
             double dt6 = dt / 6.0;
@@ -91,8 +96,29 @@ namespace DSTU.VTVL.PhysicsCore
             s.CoriolisAccelX = k1.CoriolisAccelX;
             s.CoriolisAccelY = k1.CoriolisAccelY;
             s.CoriolisAccelZ = k1.CoriolisAccelZ;
+            s.CentrifugalAccelY = k1.CentrifugalAccelY;
+            s.CentrifugalAccelZ = k1.CentrifugalAccelZ;
             s.GravityJ2_Radial = k1.GravityJ2Radial;
             s.GravityJ2_Polar = k1.GravityJ2Polar;
+            s.WindSpeedX = k1.WindSpeedX;
+            s.WindSpeedZ = k1.WindSpeedZ;
+            s.TotalWindSpeed = k1.TotalWindSpeed;
+            s.WindDirectionDeg = k1.WindDirectionDeg;
+            s.TerrainHeightUnderRocket = k1.TerrainHeightUnderRocket;
+            s.AltitudeAGL = k1.AltitudeAGL;
+
+            DSTU.VTVL.Guidance.TrajectoryPredictor.PredictBallisticImpactXZ(
+                s.PosX, s.PosY, s.PosZ, s.VelX, s.VelY, s.VelZ, RocketParameters.TargetPadY,
+                out double predX, out double predZ);
+            s.PredictedImpactX = predX;
+            s.PredictedImpactZ = predZ;
+
+            double rdx = RocketParameters.TargetPadX - s.PosX;
+            double rdz = RocketParameters.TargetPadZ - s.PosZ;
+            s.TargetDistanceHoriz = Math.Sqrt(rdx * rdx + rdz * rdz);
+            double azDeg = Math.Atan2(rdz, rdx) * (180.0 / Math.PI);
+            if (azDeg < 0.0) azDeg += 360.0;
+            s.TargetAzimuthDeg = azDeg;
             s.Throttle = throttle;
 
             if (s.PosY > 2.0)

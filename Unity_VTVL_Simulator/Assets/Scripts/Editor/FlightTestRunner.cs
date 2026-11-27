@@ -16,7 +16,11 @@ namespace DSTU.VTVL.EditorTools
         [MenuItem("VTVL Simulator/🧪 Запустить проверочный тест полёта (Fast Sim)", false, 2)]
         public static void RunFastFlightSimulation()
         {
-            Debug.Log("<color=cyan>--- НАЧАЛО ТЕСТОВОГО МОДЕЛИРОВАНИЯ ПОЛЁТА VTVL ---</color>");
+            RocketParameters.ActiveDifficulty = SimulationDifficulty.Normal;
+            RocketParameters.EnableWindDisturbance = true;
+            RocketParameters.GenerateRandomMission(202);
+            double targetRangeKm = Math.Sqrt(RocketParameters.TargetPadX * RocketParameters.TargetPadX + RocketParameters.TargetPadZ * RocketParameters.TargetPadZ) / 1000.0;
+            Debug.Log($"<color=cyan>--- ТЕСТ ПОЛЁТА VTVL (SpaceX профиль) | Цель Pad B: ({RocketParameters.TargetPadX / 1000.0:F1}, {RocketParameters.TargetPadZ / 1000.0:F1}) км, H={RocketParameters.TargetPadY:F0} м, дист={targetRangeKm:F1} км, ветер активен ---</color>");
 
             GameObject runnerObj = new GameObject("TestRocketRunner");
             RocketPhysicsBridge bridge = runnerObj.AddComponent<RocketPhysicsBridge>();
@@ -34,7 +38,7 @@ namespace DSTU.VTVL.EditorTools
             float nextLogTime = 0f;
 
             int lastLoggedSec = -1;
-            while (state.Time < 700.0)
+            while (state.Time < 900.0)
             {
                 bridge.StepSimulationPhysics(dt);
 

@@ -39,8 +39,16 @@ namespace DSTU.VTVL.PhysicsCore
         public double CoriolisAccelX;
         public double CoriolisAccelY;
         public double CoriolisAccelZ;
+        public double CentrifugalAccelY;
+        public double CentrifugalAccelZ;
         public double GravityJ2Radial;
         public double GravityJ2Polar;
+        public double WindSpeedX;
+        public double WindSpeedZ;
+        public double TotalWindSpeed;
+        public double WindDirectionDeg;
+        public double TerrainHeightUnderRocket;
+        public double AltitudeAGL;
     }
 
     /// <summary>
@@ -65,62 +73,132 @@ namespace DSTU.VTVL.PhysicsCore
         {
             StateDerivatives d = new StateDerivatives();
 
+            double terrainY = WorldTerrainModel.GetHeightAt(s.PosX, s.PosZ);
             double altitude = Math.Max(0.0, s.PosY);
+            double agl = Math.Max(0.0, s.PosY - terrainY);
+            d.TerrainHeightUnderRocket = terrainY;
+            d.AltitudeAGL = agl;
 
             // 1. Кинематические производные координат
             d.dPosX = s.VelX;
             d.dPosY = s.VelY;
             d.dPosZ = s.VelZ;
 
-            // 2. Дросселирование и расчёт тяги
+            // 2. Дросселирование и расчёт тяги по 3D-вектору оси корпуса без закручивания
             double actualThrottle = 0.0;
             if (s.Fuel > 0.0 && throttleCmd > 0.0)
             {
-                actualThrottle = Math.Max(RocketParameters.ThrottleMin, Math.Min(1.0, throttleCmd));
+                double minThrottle = s.IsHoverslamActive ? RocketParameters.LandingThrottleMin : RocketParameters.ThrottleMin;
+                actualThrottle = Math.Max(minThrottle, Math.Min(1.0, throttleCmd));
             }
             double thrust = actualThrottle * RocketParameters.ThrustMax;
             d.ThrustForce = thrust;
 
-            // Проекции вектора тяги в стартовой СК
-            double fTx = thrust * Math.Cos(pitchAngle);
-            double fTy = thrust * Math.Sin(pitchAngle);
-            double fTz = 0.0;
+            double ux, uy, uz;
+            double axisLenSq = s.BodyAxisX * s.BodyAxisX + s.BodyAxisY * s.BodyAxisY + s.BodyAxisZ * s.BodyAxisZ;
+            if (axisLenSq > 0.25)
+            {
+                double invLen = 1.0 / Math.Sqrt(axisLenSq);
+                ux = s.BodyAxisX * invLen;
+                uy = s.BodyAxisY * invLen;
+                uz = s.BodyAxisZ * invLen;
+            }
+            else
+            {
+                ux = Math.Cos(pitchAngle) * Math.Cos(s.Yaw);
+                uy = Math.Sin(pitchAngle);
+                uz = Math.Cos(pitchAngle) * Math.Sin(s.Yaw);
+            }
 
-            // 3. Параметры атмосферы ГОСТ 4401-81 (0 .. 250 км)
+            double fTx = thrust * ux;
+            double fTy = thrust * uy;
+            double fTz = thrust * uz;
+
+            // 3. Параметры атмосферы ГОСТ 4401-81 (0 .. 250 км) и 3D-профиль ветра ИСС-5
             AtmosphereData atm = AtmosphereGOST4401.GetData(altitude);
+            AerodynamicsModel.ComputeWindVector3D(
+                agl, s.Time, RocketParameters.ActiveDifficulty, RocketParameters.WindAzimuthRad,
+                out double windX, out double windZ, out double windTotal, out double windDirDeg);
+            d.WindSpeedX = windX;
+            d.WindSpeedZ = windZ;
+            d.TotalWindSpeed = windTotal;
+            d.WindDirectionDeg = windDirDeg;
 
-            // 4. Аэродинамические силы (сопротивление и подъемная сила)
-            double mach, q, fDx, fDy;
-            AerodynamicsModel.ComputeDragForce(s.VelX, s.VelY, altitude, isReentryMode, out mach, out q, out fDx, out fDy);
+            double vxRel = s.VelX - (RocketParameters.EnableWindDisturbance ? windX : 0.0);
+            double vyRel = s.VelY;
+            double vzRel = s.VelZ - (RocketParameters.EnableWindDisturbance ? windZ : 0.0);
+
+            // 4. Аэродинамические силы (полное 3D-сопротивление + боковой снос ветром + 3D подъемная сила)
+            double mach, q, fDx, fDy, fDz;
+            AerodynamicsModel.ComputeDragForce(vxRel, vyRel, vzRel, altitude, isReentryMode, out mach, out q, out fDx, out fDy, out fDz);
+
+            // Усиленное торможение Belly-Flop фюзеляжем плашмя (BellyArea = 39.6 м², Cd = 1.35 по ИСС-3)
+            if (isReentryMode && s.IsBellyFlopActive && agl > 1600.0 && altitude < 72000.0)
+            {
+                double extraRatio = (RocketParameters.BellyArea * 1.35) / (RocketParameters.BroadsideReentryArea * 1.10);
+                fDx *= extraRatio;
+                fDy *= extraRatio;
+                fDz *= extraRatio;
+            }
+
+            // Поперечная парусность цилиндрического корпуса при боковом ветре (ощутимый снос на старте и посадке)
+            double vRelMag = Math.Sqrt(vxRel * vxRel + vyRel * vyRel + vzRel * vzRel);
+            if (vRelMag > 1e-5 && atm.Density > 1e-12 && !s.IsBellyFlopActive)
+            {
+                double dot = vxRel * ux + vyRel * uy + vzRel * uz;
+                double perpX = vxRel - dot * ux;
+                double perpY = vyRel - dot * uy;
+                double perpZ = vzRel - dot * uz;
+                double vPerpMag = Math.Sqrt(perpX * perpX + perpY * perpY + perpZ * perpZ);
+                if (vPerpMag > 0.05)
+                {
+                    double qPerp = 0.5 * atm.Density * vPerpMag * vPerpMag;
+                    const double sideArea = RocketParameters.Diameter * RocketParameters.Length * 0.50; // ~19.8 м²
+                    double crossDrag = qPerp * sideArea * 1.05;
+                    fDx -= crossDrag * (perpX / vPerpMag);
+                    fDy -= crossDrag * (perpY / vPerpMag);
+                    fDz -= crossDrag * (perpZ / vPerpMag);
+                }
+            }
+
             d.Mach = mach;
             d.DynamicPressure = q;
-            d.DragForce = Math.Sqrt(fDx * fDx + fDy * fDy);
+            d.DragForce = Math.Sqrt(fDx * fDx + fDy * fDy + fDz * fDz);
 
-            // Подъемная сила от угла атаки alpha = theta - gamma
+            // 3D-подъёмная сила от угла атаки (с усиленной площадью для режима Grid Fins / Belly-Flop)
             double vTotal = Math.Sqrt(s.VelX * s.VelX + s.VelY * s.VelY + s.VelZ * s.VelZ);
             double fLx = 0.0;
             double fLy = 0.0;
             double fLz = 0.0;
             double alphaDeg = 0.0;
 
-            if (vTotal > 1.0 && q > 0.01)
+            if (vRelMag > 1.0 && q > 0.01)
             {
-                double flightPathAngle = Math.Atan2(s.VelY, s.VelX);
-                double alpha = pitchAngle - flightPathAngle;
+                double vHatX = vxRel / vRelMag;
+                double vHatY = vyRel / vRelMag;
+                double vHatZ = vzRel / vRelMag;
 
-                // Нормализация угла атаки к [-pi .. +pi]
-                while (alpha > Math.PI) alpha -= 2.0 * Math.PI;
-                while (alpha < -Math.PI) alpha += 2.0 * Math.PI;
+                double cosAlpha = Math.Max(-1.0, Math.Min(1.0, ux * vHatX + uy * vHatY + uz * vHatZ));
+                double perpX = ux - cosAlpha * vHatX;
+                double perpY = uy - cosAlpha * vHatY;
+                double perpZ = uz - cosAlpha * vHatZ;
+                double sinAlpha = Math.Sqrt(perpX * perpX + perpY * perpY + perpZ * perpZ);
 
-                alphaDeg = alpha * (180.0 / Math.PI);
+                alphaDeg = Math.Atan2(sinAlpha, cosAlpha) * (180.0 / Math.PI);
+                if (sinAlpha > 1e-6)
+                {
+                    double liftArea = (isReentryMode && s.IsBellyFlopActive)
+                        ? 24.0
+                        : ((isReentryMode && s.IsGridFinsActive) ? RocketParameters.BroadsideReentryArea : RocketParameters.CrossSectionArea);
 
-                // Коэффициент подъемной силы C_L(alpha)
-                double cL = Math.Max(-0.85, Math.Min(0.85, 1.8 * Math.Sin(2.0 * alpha)));
-                double liftMagnitude = q * RocketParameters.CrossSectionArea * cL;
+                    // Плавная формула sin(2*alpha) без разрывов на ±90°: 1.8 * 2 * sin(alpha)*cos(alpha)
+                    double cL = Math.Max(-0.85, Math.Min(0.85, 3.6 * sinAlpha * cosAlpha));
+                    double liftMag = q * liftArea * cL;
 
-                // Вектор подъемной силы перпендикулярен вектору скорости в плоскости тангажа
-                fLx = -liftMagnitude * Math.Sin(flightPathAngle);
-                fLy = liftMagnitude * Math.Cos(flightPathAngle);
+                    fLx = liftMag * (perpX / sinAlpha);
+                    fLy = liftMag * (perpY / sinAlpha);
+                    fLz = liftMag * (perpZ / sinAlpha);
+                }
             }
 
             d.AngleOfAttackDeg = alphaDeg;
@@ -162,15 +240,21 @@ namespace DSTU.VTVL.PhysicsCore
             d.CoriolisAccelY = aCorY;
             d.CoriolisAccelZ = aCorZ;
 
+            GravityModel.ComputeCentrifugalAcceleration(
+                altitude, RocketParameters.LaunchLatitudeRad,
+                out _, out double aCfY, out double aCfZ);
+            d.CentrifugalAccelY = aCfY;
+            d.CentrifugalAccelZ = aCfZ;
+
             // 8. Суммарные ускорения в полёте
             double massSafe = Math.Max(RocketParameters.DryMass, s.Mass);
             double ax = (fTx + fDx + fLx) / massSafe + aCorX;
             double ay = (fTy + fDy + fLy + fGy) / massSafe + aCorY;
-            double az = (fTz + fLz + fGz) / massSafe + aCorZ;
+            double az = (fTz + fDz + fLz + fGz) / massSafe + aCorZ;
 
-            // 9. Реакция опоры стартового стола (N = mg при ay <= 0 до отрыва)
+            // 9. Реакция опоры стартового стола / площадки (N = mg при ay <= 0 до отрыва)
             double feltG = 1.0;
-            if (s.PosY <= 0.0 && ay <= 0.0 && !s.HasLiftoff)
+            if (agl <= 0.0 && ay <= 0.0 && !s.HasLiftoff)
             {
                 ax = 0.0;
                 ay = 0.0;
@@ -182,7 +266,7 @@ namespace DSTU.VTVL.PhysicsCore
                 // Ощущаемая перегрузка (акселерометр измеряет негравитационные силы)
                 double fNetNonGravX = fTx + fDx + fLx;
                 double fNetNonGravY = fTy + fDy + fLy;
-                double fNetNonGravZ = fTz + fLz;
+                double fNetNonGravZ = fTz + fDz + fLz;
                 double fNetNonGrav = Math.Sqrt(fNetNonGravX * fNetNonGravX + fNetNonGravY * fNetNonGravY + fNetNonGravZ * fNetNonGravZ);
                 feltG = fNetNonGrav / (massSafe * RocketParameters.G0);
             }
@@ -193,11 +277,12 @@ namespace DSTU.VTVL.PhysicsCore
             d.GForce = feltG;
             d.KinematicAccel = Math.Sqrt(ax * ax + ay * ay + az * az);
 
-            // 10. Расход топлива dm/dt = - T / (Isp * g0)
+            // 10. Расход топлива dm/dt = - T / (Isp(h) * g0)
             double dFuel = 0.0;
             if (s.Fuel > 0.0 && actualThrottle > 0.0)
             {
-                dFuel = -(thrust / (RocketParameters.SpecificImpulse * RocketParameters.G0));
+                double effIsp = RocketParameters.GetEffectiveIsp(altitude);
+                dFuel = -(thrust / (effIsp * RocketParameters.G0));
             }
             d.dFuel = dFuel;
             d.dMass = dFuel;

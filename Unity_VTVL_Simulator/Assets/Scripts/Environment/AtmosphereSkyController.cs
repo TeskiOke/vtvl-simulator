@@ -38,6 +38,11 @@ namespace DSTU.VTVL.Visuals
         private void Start()
         {
             _mainCamera = Camera.main;
+            if (_mainCamera != null)
+            {
+                _mainCamera.clearFlags = CameraClearFlags.SolidColor;
+            }
+            RenderSettings.skybox = null;
             if (RenderSettings.fog)
             {
                 RenderSettings.fogMode = FogMode.ExponentialSquared;
@@ -59,37 +64,47 @@ namespace DSTU.VTVL.Visuals
             float altKm = altitudeMeters / 1000f;
 
             // 1. Вычисляем высотный коэффициент атмосферы t in [0..1]
-            // 0 км -> 0, 30 км -> 0.35, 80 км -> 0.85, 120+ км -> 1.0
             float spaceFactor = Mathf.Clamp01(Mathf.InverseLerp(0f, 100f, altKm));
 
-            // 2. Цвет неба и фонового освещения
+            // 2. Цвет неба и фонового освещения (SolidColor без Procedural Skybox => истинно-чёрный космос)
             Color currentSkyColor;
             if (altKm < 30f)
             {
                 float t = Mathf.InverseLerp(0f, 30f, altKm);
                 currentSkyColor = Color.Lerp(GroundSkyColor, StratosphereColor, t);
             }
-            else if (altKm < 80f)
+            else if (altKm < 70f)
             {
-                float t = Mathf.InverseLerp(30f, 80f, altKm);
-                currentSkyColor = Color.Lerp(StratosphereColor, MesosphereColor, t);
+                float t = Mathf.InverseLerp(30f, 70f, altKm);
+                currentSkyColor = Color.Lerp(StratosphereColor, CosmicSpaceColor, t);
             }
             else
             {
-                float t = Mathf.InverseLerp(80f, 120f, altKm);
-                currentSkyColor = Color.Lerp(MesosphereColor, CosmicSpaceColor, t);
+                currentSkyColor = CosmicSpaceColor;
             }
 
             if (_mainCamera != null)
             {
+                if (_mainCamera.clearFlags != CameraClearFlags.SolidColor)
+                {
+                    _mainCamera.clearFlags = CameraClearFlags.SolidColor;
+                }
                 _mainCamera.backgroundColor = currentSkyColor;
+            }
+            if (RenderSettings.skybox != null)
+            {
+                RenderSettings.skybox = null;
             }
 
             // Заполняющий свет (Ambient Light)
             Color ambientColor = Color.Lerp(new Color(0.35f, 0.42f, 0.52f), new Color(0.05f, 0.06f, 0.09f), spaceFactor);
             RenderSettings.ambientLight = ambientColor;
 
-            // 3. Солнце: в космосе нет рассеивания, свет становится ослепительно ярким и резким
+            // Плавный цвет горизонта для растворения периметра макро-рельефа
+            Color horizonBlend = Color.Lerp(new Color(0.46f, 0.52f, 0.58f, 1f), new Color(0.14f, 0.22f, 0.34f, 1f), spaceFactor);
+            Shader.SetGlobalColor("_HorizonColor", horizonBlend);
+
+            // 3. Солнце: в космосе нет рассеивания, свет становится ярким и резким
             if (SunDirectionalLight != null)
             {
                 SunDirectionalLight.intensity = Mathf.Lerp(GroundSunIntensity, SpaceSunIntensity, spaceFactor);
@@ -99,10 +114,10 @@ namespace DSTU.VTVL.Visuals
             // 4. Плотность дымки атмосферы (Fog)
             if (EnableAtmosphericHaze)
             {
-                RenderSettings.fog = (altKm < 60f);
+                RenderSettings.fog = (altKm < 55f);
                 if (RenderSettings.fog)
                 {
-                    float fogFactor = Mathf.Clamp01(1f - (altKm / 45f));
+                    float fogFactor = Mathf.Clamp01(1f - (altKm / 42f));
                     RenderSettings.fogDensity = GroundFogDensity * fogFactor;
                     RenderSettings.fogColor = currentSkyColor;
                 }
@@ -112,22 +127,20 @@ namespace DSTU.VTVL.Visuals
             if (StarfieldSystem != null)
             {
                 var main = StarfieldSystem.main;
-                float starAlpha = Mathf.Clamp01(Mathf.InverseLerp(25f, 80f, altKm));
+                float starAlpha = Mathf.Clamp01(Mathf.InverseLerp(22f, 70f, altKm));
                 main.startColor = new Color(1f, 1f, 1f, starAlpha);
 
-                // Следуем за камерой, чтобы звёзды казались бесконечно далёкими
                 if (_mainCamera != null)
                 {
                     StarfieldSystem.transform.position = _mainCamera.transform.position;
                 }
             }
 
-            // 6. Искривление Земли и атмосферный лимб
+            // 6. Непрерывная сферическая поверхность планеты под камерой (0..150+ км без белых разрывов)
             if (CurvedEarthGlobe != null && _mainCamera != null)
             {
-                // Земля слегка смещается в зависимости от высоты, усиливая панораму
-                float earthYOffset = -6371000f + Mathf.Min(altitudeMeters * 0.15f, 25000f);
-                CurvedEarthGlobe.transform.position = new Vector3(_mainCamera.transform.position.x * 0.1f, earthYOffset, _mainCamera.transform.position.z * 0.1f);
+                CurvedEarthGlobe.transform.position = new Vector3(_mainCamera.transform.position.x, -450f, _mainCamera.transform.position.z);
+                CurvedEarthGlobe.transform.rotation = Quaternion.identity;
             }
         }
     }

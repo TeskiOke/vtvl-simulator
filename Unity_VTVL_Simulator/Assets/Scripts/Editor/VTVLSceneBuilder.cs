@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -28,7 +29,12 @@ namespace DSTU.VTVL.EditorTools
         [MenuItem("VTVL Simulator/🚀 Собрать кинематографическую 3D-сцену (AAA Visuals)", false, 1)]
         public static void BuildCompleteFlightScene()
         {
-            // 0. Сначала упаковываем и настраиваем актуальный префаб HUD Canvas
+            ProceduralTextureGenerator.ClearCache();
+            RocketParameters.ActiveDifficulty = SimulationDifficulty.Normal;
+            RocketParameters.EnableWindDisturbance = true;
+            RocketParameters.SetMissionTarget(95000.0, 35000.0, 4201);
+
+            // 0. Сначала упаковываем и настраиваем актуальный префаб HUD123 Canvas
             HUDPrefabBuilder.CreateHUDPrefab();
 
             // Создаем чистую новую сцену VTVL_MainFlight
@@ -50,34 +56,44 @@ namespace DSTU.VTVL.EditorTools
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.32f, 0.40f, 0.52f);
+            RenderSettings.skybox = null;
 
             // =========================================================
-            // 2. ДИНАМИЧЕСКИЙ ОКЕАН (МОРСКАЯ ГЛАДЬ Y = 0)
+            // 2. МНОГОБИОМНЫЙ ПРОЦЕДУРНЫЙ РЕЛЬЕФ МИРА (420x420 КМ + ПЛАТО)
             // =========================================================
-            GameObject oceanObj = new GameObject("Ocean_Dynamic_Surface");
-            oceanObj.transform.position = new Vector3(12635f, 0f, 0f);
-            OceanWaterController oceanCtrl = oceanObj.AddComponent<OceanWaterController>();
-            oceanCtrl.SizeX = 60000f;
-            oceanCtrl.SizeZ = 12000f;
-            oceanCtrl.GridResolutionX = 70;
-            oceanCtrl.GridResolutionZ = 40;
+            GameObject terrainRoot = new GameObject("WorldTerrain_MultiBiome");
+            WorldTerrainController terrainCtrl = terrainRoot.AddComponent<WorldTerrainController>();
+            Shader terrainShader = Shader.Find("VTVL/BiomeTerrainStandard") ?? Shader.Find("Standard");
+            Material terrainMat = new Material(terrainShader);
+            terrainMat.name = "BiomeTerrain_Mat";
+            var (terrAlbedoGen, terrNormalGen) = ProceduralTextureGenerator.CreateTerrainDetailTextures();
+            Texture2D terrAlbedo = SaveProceduralTextureAsset(terrAlbedoGen, "Assets/Materials/Terrain_Detail_Albedo.png", false);
+            Texture2D terrNormal = SaveProceduralTextureAsset(terrNormalGen, "Assets/Materials/Terrain_Detail_Normal.png", true);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                terrainMat, terrAlbedo, terrNormal, null,
+                metallic: 0.04f, smoothness: 0.14f, bumpScale: 0.85f);
+            terrainMat = SaveOrUpdateMaterialAsset(terrainMat, "Assets/Materials/BiomeTerrain_Mat.mat");
+            terrainCtrl.TerrainMaterial = terrainMat;
 
             // =========================================================
-            // 3. ИСКРИВЛЕНИЕ ГОРИЗОНТА ЗЕМЛИ И ЗВЁЗДНОЕ ПОЛЕ
+            // 3. НЕПРЕРЫВНЫЙ СФЕРИЧЕСКИЙ ГОРИЗОНТ ПЛАНЕТЫ И ЗВЁЗДНОЕ ПОЛЕ
             // =========================================================
-            // Огромная сфера планеты Земля для космической панорамы
-            GameObject earthGlobe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            earthGlobe.name = "Curved_Earth_Horizon_Globe";
-            earthGlobe.transform.position = new Vector3(12635f, -6371000f, 0f);
-            earthGlobe.transform.localScale = new Vector3(12742000f, 12742000f, 12742000f);
+            Mesh planetHorizonMesh = SaveOrUpdateMeshAsset(CreateCurvedPlanetHorizonMesh(2400000f, 80), "Assets/Materials/CurvedPlanetHorizon.asset");
+            GameObject earthGlobe = new GameObject("Curved_Earth_Horizon_Globe");
+            earthGlobe.transform.position = new Vector3((float)(RocketParameters.TargetPadX * 0.5), -450f, (float)(RocketParameters.TargetPadZ * 0.5));
+            earthGlobe.AddComponent<MeshFilter>().sharedMesh = planetHorizonMesh;
+            MeshRenderer earthRenderer = earthGlobe.AddComponent<MeshRenderer>();
+            earthRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            earthRenderer.receiveShadows = false;
 
-            Material earthMat = new Material(Shader.Find("Standard"));
+            Material earthMat = new Material(terrainShader);
             earthMat.name = "Earth_Atmosphere_Limb_Mat";
-            earthMat.color = new Color(0.06f, 0.22f, 0.42f);
-            earthMat.SetFloat("_Metallic", 0.05f);
-            earthMat.SetFloat("_Glossiness", 0.65f);
-            earthGlobe.GetComponent<Renderer>().sharedMaterial = earthMat;
-            UnityEngine.Object.DestroyImmediate(earthGlobe.GetComponent<Collider>());
+            ProceduralTextureGenerator.ApplyPbrMaps(earthMat, terrAlbedo, terrNormal, null, metallic: 0.02f, smoothness: 0.08f, bumpScale: 0.25f);
+            if (earthMat.HasProperty("_FadeStart")) earthMat.SetFloat("_FadeStart", 1e9f);
+            if (earthMat.HasProperty("_FadeEnd")) earthMat.SetFloat("_FadeEnd", 2e9f);
+            if (earthMat.HasProperty("_DetailStrength")) earthMat.SetFloat("_DetailStrength", 0.20f);
+            earthMat = SaveOrUpdateMaterialAsset(earthMat, "Assets/Materials/Earth_Atmosphere_Limb_Mat.mat");
+            earthRenderer.sharedMaterial = earthMat;
 
             // Процедурное звёздное поле (3000 звёзд в космосе)
             GameObject starfieldObj = new GameObject("Cosmic_Starfield");
@@ -96,7 +112,11 @@ namespace DSTU.VTVL.EditorTools
             starShape.shapeType = ParticleSystemShapeType.Sphere;
             starShape.radius = 1200f;
             var starRenderer = starfieldPs.GetComponent<ParticleSystemRenderer>();
-            starRenderer.sharedMaterial = new Material(Shader.Find("Sprites/Default"));
+            starRenderer.sharedMaterial = CreateKenneyParticleMaterial(
+                "Assets/Textures/VFX_Kenney_CC0/light_02.png",
+                "Assets/Materials/VFX/VFX_Starfield_Mat.mat",
+                "Legacy Shaders/Particles/Additive",
+                new Color(1f, 1f, 1f, 0.9f));
 
             // Контроллер высотной атмосферы
             GameObject atmoCtrlObj = new GameObject("Atmosphere_Sky_Controller");
@@ -112,8 +132,16 @@ namespace DSTU.VTVL.EditorTools
             padGroup.transform.position = Vector3.zero;
 
             Material concreteMat = new Material(Shader.Find("Standard"));
-            concreteMat.color = new Color(0.38f, 0.40f, 0.43f);
-            concreteMat.SetFloat("_Glossiness", 0.25f);
+            concreteMat.name = "LaunchPad_Concrete_PBR";
+            concreteMat.color = new Color(0.95f, 0.96f, 0.98f);
+            var (padAlbedoGen, padNormalGen) = ProceduralTextureGenerator.CreateLaunchPadConcreteTexture();
+            Texture2D padAlbedo = SaveProceduralTextureAsset(padAlbedoGen, "Assets/Materials/LaunchPad_Concrete_Albedo.png", false);
+            Texture2D padNormal = SaveProceduralTextureAsset(padNormalGen, "Assets/Materials/LaunchPad_Concrete_Normal.png", true);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                concreteMat, padAlbedo, padNormal, null,
+                metallic: 0.04f, smoothness: 0.26f, bumpScale: 1.0f,
+                tiling: new Vector2(2f, 2f));
+            concreteMat = SaveOrUpdateMaterialAsset(concreteMat, "Assets/Materials/LaunchPad_Concrete_PBR.mat");
 
             Material steelTrussMat = new Material(Shader.Find("Standard"));
             steelTrussMat.color = new Color(0.20f, 0.22f, 0.25f);
@@ -124,23 +152,26 @@ namespace DSTU.VTVL.EditorTools
             safetyYellowMat.color = new Color(0.95f, 0.78f, 0.08f);
             safetyYellowMat.SetFloat("_Glossiness", 0.5f);
 
-            // Массивный восьмиугольный стартовый стол
+            // Массивный восьмиугольный стартовый стол (верхняя плоскость строго на Y = 0.0)
             GameObject padMount = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             padMount.name = "Launch_Mount_Octagon";
             padMount.transform.SetParent(padGroup.transform, false);
-            padMount.transform.position = new Vector3(0f, 2.5f, 0f);
-            padMount.transform.localScale = new Vector3(28f, 2.5f, 28f);
+            padMount.transform.position = new Vector3(0f, -2.5f, 0f);
+            padMount.transform.localScale = new Vector3(32f, 2.5f, 32f);
             padMount.GetComponent<Renderer>().sharedMaterial = concreteMat;
 
-            // Газоотводный лоток (Flame Trench) под ракетой
+            // Газоотводный лоток (Flame Trench) в бетоне под ракетой
             GameObject flameTrench = GameObject.CreatePrimitive(PrimitiveType.Cube);
             flameTrench.name = "Flame_Deflector_Trench";
             flameTrench.transform.SetParent(padGroup.transform, false);
-            flameTrench.transform.position = new Vector3(0f, 1.0f, 0f);
-            flameTrench.transform.localScale = new Vector3(14f, 2.0f, 32f);
+            flameTrench.transform.position = new Vector3(0f, -0.95f, 0f);
+            flameTrench.transform.localScale = new Vector3(14f, 1.9f, 36f);
             Material trenchMat = new Material(Shader.Find("Standard"));
             trenchMat.color = new Color(0.12f, 0.12f, 0.13f);
             flameTrench.GetComponent<Renderer>().sharedMaterial = trenchMat;
+
+            // Ветроуказатель на старте Pad A
+            Transform windsockPadA = CreateWindsock("Windsock_PadA", padGroup.transform, new Vector3(18f, 0f, -15f), steelTrussMat);
 
             // Башня обслуживания (65 м стальная ферменная конструкция)
             GameObject tower = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -170,21 +201,35 @@ namespace DSTU.VTVL.EditorTools
             towerLight.color = new Color(1.0f, 0.95f, 0.88f);
             towerLightObj.transform.localRotation = Quaternion.Euler(30f, 90f, 0f);
 
+            // Заградительный красный авиационный маяк на вершине башни обслуживания
+            GameObject towerBeacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            towerBeacon.name = "Tower_Warning_Beacon";
+            towerBeacon.transform.SetParent(padGroup.transform, false);
+            towerBeacon.transform.position = new Vector3(-14f, 65.65f, 0f);
+            towerBeacon.transform.localScale = new Vector3(0.9f, 0.9f, 0.9f);
+            UnityEngine.Object.DestroyImmediate(towerBeacon.GetComponent<Collider>());
+            Material towerBeaconMat = new Material(Shader.Find("Standard"));
+            towerBeaconMat.color = new Color(1.0f, 0.15f, 0.10f);
+            towerBeaconMat.EnableKeyword("_EMISSION");
+            towerBeaconMat.SetColor("_EmissionColor", new Color(2.6f, 0.22f, 0.12f));
+            towerBeacon.GetComponent<Renderer>().sharedMaterial = towerBeaconMat;
+            Light towerBeaconLight = towerBeacon.AddComponent<Light>();
+            towerBeaconLight.type = LightType.Point;
+            towerBeaconLight.range = 35f;
+            towerBeaconLight.intensity = 2.2f;
+            towerBeaconLight.color = new Color(1.0f, 0.2f, 0.12f);
+
             // Криогенный сброс паров (Cryo Boil-off Venting)
             GameObject ventObj = new GameObject("VFX_CryoBoilOffVent");
             ventObj.transform.SetParent(padGroup.transform, false);
             ventObj.transform.position = new Vector3(-3f, 32f, 0f);
             ParticleSystem ventPs = ventObj.AddComponent<ParticleSystem>();
             ParticleSystemRenderer ventRend = ventObj.GetComponent<ParticleSystemRenderer>();
-            Shader partShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") 
-                             ?? Shader.Find("Particles/Standard Unlit") 
-                             ?? Shader.Find("Sprites/Default");
-            if (partShader != null)
-            {
-                Material ventMat = new Material(partShader);
-                ventMat.color = new Color(0.95f, 0.98f, 1.0f, 0.45f);
-                ventRend.sharedMaterial = ventMat;
-            }
+            ventRend.sharedMaterial = CreateKenneyParticleMaterial(
+                "Assets/Textures/VFX_Kenney_CC0/smoke_07.png",
+                "Assets/Materials/VFX/VFX_CryoSmoke_Mat.mat",
+                "Legacy Shaders/Particles/Alpha Blended",
+                new Color(0.92f, 0.96f, 1.0f, 0.55f));
             var vMain = ventPs.main;
             vMain.startLifetime = 3.5f;
             vMain.startSpeed = 3.5f;
@@ -198,133 +243,198 @@ namespace DSTU.VTVL.EditorTools
             ventObj.transform.rotation = Quaternion.Euler(-25f, -90f, 0f);
 
             // =========================================================
-            // 5. МОРСКАЯ ПОСАДОЧНАЯ БАРЖА B (ASDS DRONE SHIP, X = 25 270 М)
+            // 5. ЦЕЛЕВАЯ ПОСАДОЧНАЯ ПЛАТФОРМА PAD B (СЛУЧАЙНОЕ ПЛАТО МИРА)
             // =========================================================
-            float bargeX = (float)RocketParameters.PadB_X;
-            GameObject bargeGroup = new GameObject("DroneShip_ASDS_BargeB");
-            bargeGroup.transform.position = new Vector3(bargeX, 0f, 0f);
+            float padBX = (float)RocketParameters.TargetPadX;
+            float padBY = (float)RocketParameters.TargetPadY;
+            float padBZ = (float)RocketParameters.TargetPadZ;
+            GameObject padBGroup = new GameObject("LandingComplex_PadB");
+            padBGroup.transform.position = new Vector3(padBX, padBY, padBZ);
 
-            // Корпус баржи (95м длина x 52м ширина)
-            GameObject bargeHull = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            bargeHull.name = "Barge_Hull";
-            bargeHull.transform.SetParent(bargeGroup.transform, false);
-            bargeHull.transform.position = new Vector3(0f, 1.2f, 0f);
-            bargeHull.transform.localScale = new Vector3(95f, 2.4f, 52f);
+            // Мощный железобетонный фундамент (заглублен на 16 м, чтобы никогда не висел на склонах)
+            GameObject padBFoundation = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            padBFoundation.name = "PadB_Foundation_Skirt";
+            padBFoundation.transform.SetParent(padBGroup.transform, false);
+            padBFoundation.transform.localPosition = new Vector3(0f, -8.2f, 0f);
+            padBFoundation.transform.localScale = new Vector3(68f, 8.0f, 68f);
+            padBFoundation.GetComponent<Renderer>().sharedMaterial = concreteMat;
+
+            // Посадочная плита Pad B (диаметр 64 м, верхняя поверхность строго +0.20 м над грунтом)
+            GameObject padBDeck = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            padBDeck.name = "PadB_Deck_Surface";
+            padBDeck.transform.SetParent(padBGroup.transform, false);
+            padBDeck.transform.localPosition = new Vector3(0f, -0.20f, 0f);
+            padBDeck.transform.localScale = new Vector3(64f, 0.8f, 64f);
 
             Material bargeDeckMat = new Material(Shader.Find("Standard"));
-            bargeDeckMat.color = new Color(0.14f, 0.16f, 0.18f);
-            bargeDeckMat.SetFloat("_Metallic", 0.45f);
-            bargeDeckMat.SetFloat("_Glossiness", 0.55f);
-            bargeHull.GetComponent<Renderer>().sharedMaterial = bargeDeckMat;
+            bargeDeckMat.name = "Barge_Deck_PBR";
+            bargeDeckMat.color = new Color(0.95f, 0.96f, 0.98f);
+            var (bargeAlbedoGen, bargeNormalGen) = ProceduralTextureGenerator.CreateBargeDeckTexture();
+            Texture2D bargeAlbedo = SaveProceduralTextureAsset(bargeAlbedoGen, "Assets/Materials/Barge_Deck_Albedo.png", false);
+            Texture2D bargeNormal = SaveProceduralTextureAsset(bargeNormalGen, "Assets/Materials/Barge_Deck_Normal.png", true);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                bargeDeckMat, bargeAlbedo, bargeNormal, null,
+                metallic: 0.35f, smoothness: 0.48f, bumpScale: 0.85f);
+            bargeDeckMat = SaveOrUpdateMaterialAsset(bargeDeckMat, "Assets/Materials/Barge_Deck_PBR.mat");
+            padBDeck.GetComponent<Renderer>().sharedMaterial = bargeDeckMat;
 
-            // Жёлто-чёрная полоса безопасности по периметру палубы
-            GameObject safetyBorder1 = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            safetyBorder1.name = "Perimeter_Safety_Border_1";
-            safetyBorder1.transform.SetParent(bargeGroup.transform, false);
-            safetyBorder1.transform.position = new Vector3(0f, 2.45f, 25.5f);
-            safetyBorder1.transform.localScale = new Vector3(95f, 0.1f, 1.2f);
-            safetyBorder1.GetComponent<Renderer>().sharedMaterial = safetyYellowMat;
-
-            GameObject safetyBorder2 = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            safetyBorder2.name = "Perimeter_Safety_Border_2";
-            safetyBorder2.transform.SetParent(bargeGroup.transform, false);
-            safetyBorder2.transform.position = new Vector3(0f, 2.45f, -25.5f);
-            safetyBorder2.transform.localScale = new Vector3(95f, 0.1f, 1.2f);
-            safetyBorder2.GetComponent<Renderer>().sharedMaterial = safetyYellowMat;
-
-            // Контейнерный пункт управления и купол спутниковой связи (Radome)
+            // Контейнерный пункт управления, радом и ветроуказатель Pad B
             GameObject controlBunker = GameObject.CreatePrimitive(PrimitiveType.Cube);
             controlBunker.name = "Avionics_Bunker";
-            controlBunker.transform.SetParent(bargeGroup.transform, false);
-            controlBunker.transform.position = new Vector3(-43f, 3.5f, 0f);
-            controlBunker.transform.localScale = new Vector3(5f, 2.5f, 14f);
+            controlBunker.transform.SetParent(padBGroup.transform, false);
+            controlBunker.transform.localPosition = new Vector3(-34f, 1.7f, 0f);
+            controlBunker.transform.localScale = new Vector3(6f, 3.0f, 14f);
             controlBunker.GetComponent<Renderer>().sharedMaterial = concreteMat;
 
             GameObject radome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             radome.name = "Telemetry_Radome";
-            radome.transform.SetParent(bargeGroup.transform, false);
-            radome.transform.position = new Vector3(-43f, 5.5f, 0f);
-            radome.transform.localScale = new Vector3(3.2f, 3.2f, 3.2f);
+            radome.transform.SetParent(padBGroup.transform, false);
+            radome.transform.localPosition = new Vector3(-34f, 4.3f, 0f);
+            radome.transform.localScale = new Vector3(3.4f, 3.4f, 3.4f);
             Material whiteMat = new Material(Shader.Find("Standard"));
             whiteMat.color = new Color(0.96f, 0.96f, 0.96f);
             radome.GetComponent<Renderer>().sharedMaterial = whiteMat;
 
-            // 4 Азипода (двигатели динамического позиционирования баржи)
-            for (int k = 0; k < 4; k++)
-            {
-                float posX = (k < 2) ? -42f : 42f;
-                float posZ = (k % 2 == 0) ? -23f : 23f;
-                GameObject azipod = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                azipod.name = $"Azipod_Thruster_{k + 1}";
-                azipod.transform.SetParent(bargeGroup.transform, false);
-                azipod.transform.position = new Vector3(posX, 0.2f, posZ);
-                azipod.transform.localScale = new Vector3(2.5f, 1.2f, 2.5f);
-                azipod.GetComponent<Renderer>().sharedMaterial = steelTrussMat;
-            }
+            Transform windsockPadB = CreateWindsock("Windsock_PadB", padBGroup.transform, new Vector3(28f, 0.20f, -24f), steelTrussMat);
 
-            // Внешнее белое посадочное кольцо (диаметр 24м)
+            // Внешнее белое посадочное кольцо (диаметр 30м)
             GameObject targetOuter = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             targetOuter.name = "Target_Outer_Ring";
-            targetOuter.transform.SetParent(bargeGroup.transform, false);
-            targetOuter.transform.position = new Vector3(0f, 2.44f, 0f);
-            targetOuter.transform.localScale = new Vector3(24f, 0.03f, 24f);
+            targetOuter.transform.SetParent(padBGroup.transform, false);
+            targetOuter.transform.localPosition = new Vector3(0f, 0.23f, 0f);
+            targetOuter.transform.localScale = new Vector3(30f, 0.03f, 30f);
             targetOuter.GetComponent<Renderer>().sharedMaterial = whiteMat;
 
-            // Внутренняя неоновая зеленая зона точного касания (диаметр 11м)
+            // Внутренняя неоновая зеленая зона точного касания (диаметр 14м)
             GameObject targetInner = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             targetInner.name = "Target_Inner_Green_Zone";
-            targetInner.transform.SetParent(bargeGroup.transform, false);
-            targetInner.transform.position = new Vector3(0f, 2.47f, 0f);
-            targetInner.transform.localScale = new Vector3(11f, 0.03f, 11f);
+            targetInner.transform.SetParent(padBGroup.transform, false);
+            targetInner.transform.localPosition = new Vector3(0f, 0.26f, 0f);
+            targetInner.transform.localScale = new Vector3(14f, 0.03f, 14f);
             Material neonGreenMat = new Material(Shader.Find("Standard"));
-            neonGreenMat.color = new Color(0.0f, 0.92f, 0.52f);
+            neonGreenMat.color = new Color(0.0f, 0.95f, 0.55f);
             neonGreenMat.SetFloat("_Glossiness", 0.85f);
+            neonGreenMat.EnableKeyword("_EMISSION");
+            neonGreenMat.SetColor("_EmissionColor", new Color(0.0f, 1.10f, 0.55f));
             targetInner.GetComponent<Renderer>().sharedMaterial = neonGreenMat;
 
-            // Центральная посадочная мишень 'X' (желтый светоотражатель)
+            // Центральная посадочная мишень 'X'
             GameObject markX1 = GameObject.CreatePrimitive(PrimitiveType.Cube);
             markX1.name = "Landing_Mark_X1";
-            markX1.transform.SetParent(bargeGroup.transform, false);
-            markX1.transform.position = new Vector3(0f, 2.50f, 0f);
-            markX1.transform.localScale = new Vector3(1.4f, 0.04f, 8.5f);
-            markX1.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
+            markX1.transform.SetParent(padBGroup.transform, false);
+            markX1.transform.localPosition = new Vector3(0f, 0.29f, 0f);
+            markX1.transform.localScale = new Vector3(1.8f, 0.04f, 11.0f);
+            markX1.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
             markX1.GetComponent<Renderer>().sharedMaterial = safetyYellowMat;
 
             GameObject markX2 = GameObject.CreatePrimitive(PrimitiveType.Cube);
             markX2.name = "Landing_Mark_X2";
-            markX2.transform.SetParent(bargeGroup.transform, false);
-            markX2.transform.position = new Vector3(0f, 2.50f, 0f);
-            markX2.transform.localScale = new Vector3(1.4f, 0.04f, 8.5f);
-            markX2.transform.rotation = Quaternion.Euler(0f, -45f, 0f);
+            markX2.transform.SetParent(padBGroup.transform, false);
+            markX2.transform.localPosition = new Vector3(0f, 0.29f, 0f);
+            markX2.transform.localScale = new Vector3(1.8f, 0.04f, 11.0f);
+            markX2.transform.localRotation = Quaternion.Euler(0f, -45f, 0f);
             markX2.GetComponent<Renderer>().sharedMaterial = safetyYellowMat;
+
+            // 4 угловых прожекторных мачты и ярких навигационных огня Pad B
+            Material cornerBeaconMat = new Material(Shader.Find("Standard"));
+            cornerBeaconMat.name = "PadB_Beacon_Emissive";
+            cornerBeaconMat.color = new Color(0.15f, 1.0f, 0.65f);
+            cornerBeaconMat.EnableKeyword("_EMISSION");
+            cornerBeaconMat.SetColor("_EmissionColor", new Color(0.35f, 2.8f, 1.4f));
+            Vector3[] beaconCorners = new[]
+            {
+                new Vector3(-29f, 0f, -29f),
+                new Vector3( 29f, 0f, -29f),
+                new Vector3(-29f, 0f,  29f),
+                new Vector3( 29f, 0f,  29f)
+            };
+            for (int b = 0; b < beaconCorners.Length; b++)
+            {
+                GameObject mast = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                mast.name = $"PadB_FloodTower_{b + 1}";
+                mast.transform.SetParent(padBGroup.transform, false);
+                mast.transform.localPosition = beaconCorners[b] + new Vector3(0f, 7f, 0f);
+                mast.transform.localScale = new Vector3(0.75f, 7f, 0.75f);
+                mast.GetComponent<Renderer>().sharedMaterial = steelTrussMat;
+                UnityEngine.Object.DestroyImmediate(mast.GetComponent<Collider>());
+
+                GameObject beaconDome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                beaconDome.name = $"PadB_Corner_Beacon_{b + 1}";
+                beaconDome.transform.SetParent(padBGroup.transform, false);
+                beaconDome.transform.localPosition = beaconCorners[b] + new Vector3(0f, 14.3f, 0f);
+                beaconDome.transform.localScale = new Vector3(1.6f, 1.6f, 1.6f);
+                beaconDome.GetComponent<Renderer>().sharedMaterial = cornerBeaconMat;
+                UnityEngine.Object.DestroyImmediate(beaconDome.GetComponent<Collider>());
+
+                Light bLight = beaconDome.AddComponent<Light>();
+                bLight.type = LightType.Point;
+                bLight.range = 65f;
+                bLight.intensity = 3.2f;
+                bLight.color = new Color(0.25f, 1.0f, 0.65f);
+            }
+
+            // Высокий небесный световой луч-маяк Pad B (виден с десятков километров при входе в атмосферу)
+            GameObject skyBeacon = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            skyBeacon.name = "PadB_SkyBeacon";
+            skyBeacon.transform.SetParent(padBGroup.transform, false);
+            skyBeacon.transform.localPosition = new Vector3(0f, 1100f, 0f);
+            skyBeacon.transform.localScale = new Vector3(7.0f, 1100f, 7.0f);
+            UnityEngine.Object.DestroyImmediate(skyBeacon.GetComponent<Collider>());
+            Material skyBeaconMat = CreateKenneyParticleMaterial(
+                "Assets/Textures/VFX_Kenney_CC0/circle_05.png",
+                "Assets/Materials/VFX/PadB_SkyBeacon_Mat.mat",
+                "Legacy Shaders/Particles/Additive",
+                new Color(0.10f, 0.95f, 0.60f, 0.30f));
+            skyBeacon.GetComponent<Renderer>().sharedMaterial = skyBeaconMat;
 
             // =========================================================
             // 6. ОРБИТАЛЬНЫЙ КОРАБЛЬ VTVL-ORBITAL (STARSHIP-CLASS)
             // =========================================================
             GameObject rocketRoot = new GameObject("Rocket_VTVL_Orbital");
-            rocketRoot.transform.position = new Vector3(0f, 25f, 0f); // Центр масс 50-метрового корабля на высоте 25м
+            rocketRoot.transform.position = new Vector3(0f, 24.7f, 0f); // Опоры на Y=0.0 стартового стола Pad A
 
             // Материалы корабля
             // 1. Зеркальная нержавеющая сталь AISI 304L (Leeward Side)
             Material steelBodyMat = new Material(Shader.Find("Standard"));
             steelBodyMat.name = "Starship_Stainless_Steel_304L";
-            steelBodyMat.color = new Color(0.93f, 0.95f, 0.98f);
-            steelBodyMat.SetFloat("_Metallic", 0.96f);
-            steelBodyMat.SetFloat("_Glossiness", 0.91f);
+            steelBodyMat.color = new Color(0.95f, 0.97f, 1.00f);
+            var (steelAlbedoGen, steelNormalGen) = ProceduralTextureGenerator.CreateSteelHullTextures();
+            Texture2D steelAlbedo = SaveProceduralTextureAsset(steelAlbedoGen, "Assets/Materials/Steel_304L_Albedo.png", false);
+            Texture2D steelNormal = SaveProceduralTextureAsset(steelNormalGen, "Assets/Materials/Steel_304L_Normal.png", true);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                steelBodyMat, steelAlbedo, steelNormal, null,
+                metallic: 0.96f, smoothness: 0.91f, bumpScale: 0.65f,
+                tiling: new Vector2(4f, 6f));
+            steelBodyMat = SaveOrUpdateMaterialAsset(steelBodyMat, "Assets/Materials/Starship_Stainless_Steel_304L.mat");
 
             // 2. Черная керамическая теплозащита TPS (Windward Belly Side)
             Material heatShieldTpsMat = new Material(Shader.Find("Standard"));
             heatShieldTpsMat.name = "HeatShield_Ceramic_Tiles_TPS";
-            heatShieldTpsMat.color = new Color(0.06f, 0.06f, 0.07f);
-            heatShieldTpsMat.SetFloat("_Metallic", 0.05f);
-            heatShieldTpsMat.SetFloat("_Glossiness", 0.22f);
+            heatShieldTpsMat.color = new Color(0.95f, 0.96f, 1.00f);
+            var (tpsAlbedoGen, tpsNormalGen, tpsEmissGen) = ProceduralTextureGenerator.CreateHexTpsTextures();
+            Texture2D tpsAlbedo = SaveProceduralTextureAsset(tpsAlbedoGen, "Assets/Materials/TPS_Hex_Albedo.png", false);
+            Texture2D tpsNormal = SaveProceduralTextureAsset(tpsNormalGen, "Assets/Materials/TPS_Hex_Normal.png", true);
+            Texture2D tpsEmission = SaveProceduralTextureAsset(tpsEmissGen, "Assets/Materials/TPS_Hex_Emission.png", false);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                heatShieldTpsMat, tpsAlbedo, tpsNormal, tpsEmission,
+                metallic: 0.06f, smoothness: 0.24f, bumpScale: 1.15f,
+                emissionColor: Color.black,
+                tiling: new Vector2(4f, 6f));
+            heatShieldTpsMat = SaveOrUpdateMaterialAsset(heatShieldTpsMat, "Assets/Materials/HeatShield_Ceramic_Tiles_TPS.mat");
 
             // 3. Темный титан / жаропрочный инконель для сопел Raptor
             Material raptorInconelMat = new Material(Shader.Find("Standard"));
             raptorInconelMat.name = "Raptor_Engine_Inconel";
-            raptorInconelMat.color = new Color(0.18f, 0.19f, 0.22f);
-            raptorInconelMat.SetFloat("_Metallic", 0.85f);
-            raptorInconelMat.SetFloat("_Glossiness", 0.72f);
+            raptorInconelMat.color = new Color(0.92f, 0.94f, 0.98f);
+            var (rapAlbedoGen, rapNormalGen, rapEmissGen) = ProceduralTextureGenerator.CreateRaptorNozzleTextures();
+            Texture2D rapAlbedo = SaveProceduralTextureAsset(rapAlbedoGen, "Assets/Materials/Raptor_Inconel_Albedo.png", false);
+            Texture2D rapNormal = SaveProceduralTextureAsset(rapNormalGen, "Assets/Materials/Raptor_Inconel_Normal.png", true);
+            Texture2D rapEmission = SaveProceduralTextureAsset(rapEmissGen, "Assets/Materials/Raptor_Inconel_Emission.png", false);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                raptorInconelMat, rapAlbedo, rapNormal, rapEmission,
+                metallic: 0.88f, smoothness: 0.74f, bumpScale: 0.9f,
+                emissionColor: Color.black);
+            raptorInconelMat = SaveOrUpdateMaterialAsset(raptorInconelMat, "Assets/Materials/Raptor_Engine_Inconel.mat");
 
             // А. Основной цилиндрический корпус фюзеляжа (диаметр 4.5м / длина 36м, 48 граней)
             GameObject bodyObj = CreateDualTexturedCylinder(2.25f, 36.0f, 48, "Fuselage_Tanks", steelBodyMat, heatShieldTpsMat);
@@ -427,73 +537,141 @@ namespace DSTU.VTVL.EditorTools
                 raptorVac.GetComponent<Renderer>().sharedMaterial = raptorInconelMat;
             }
 
-            // Е. 6 Гидравлических посадочных опор шасси с амортизаторами
+            // 4. Отдельные неэмиссивные материалы для посадочных опор (ножек шасси) — устраняет ложное свечение
+            Material landingGearMat = new Material(Shader.Find("Standard"));
+            landingGearMat.name = "LandingGear_Titanium";
+            landingGearMat.color = new Color(0.86f, 0.90f, 0.95f);
+            var (gearAlbedoGen, gearNormalGen) = ProceduralTextureGenerator.CreateLandingGearTextures();
+            Texture2D gearAlbedo = SaveProceduralTextureAsset(gearAlbedoGen, "Assets/Materials/LandingGear_Titanium_Albedo.png", false);
+            Texture2D gearNormal = SaveProceduralTextureAsset(gearNormalGen, "Assets/Materials/LandingGear_Titanium_Normal.png", true);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                landingGearMat, gearAlbedo, gearNormal, null,
+                metallic: 0.78f, smoothness: 0.62f, bumpScale: 0.8f);
+            landingGearMat = SaveOrUpdateMaterialAsset(landingGearMat, "Assets/Materials/LandingGear_Titanium.mat");
+
+            Material footpadMat = new Material(Shader.Find("Standard"));
+            footpadMat.name = "LandingGear_Carbon";
+            footpadMat.color = new Color(0.16f, 0.17f, 0.19f);
+            ProceduralTextureGenerator.ApplyPbrMaps(
+                footpadMat, gearAlbedo, gearNormal, null,
+                metallic: 0.25f, smoothness: 0.35f, bumpScale: 0.9f);
+            footpadMat = SaveOrUpdateMaterialAsset(footpadMat, "Assets/Materials/LandingGear_Carbon.mat");
+
+            // Е. 4 Шарнирно-телескопических посадочных опоры шасси (в соответствии с RocketParameters.LegCount = 4)
+            // Низ башмака ровно на localY = -24.70 (подходит под VisualVerticalOffset = 24.7f)
             GameObject landingGearRoot = new GameObject("Landing_Gear_Cluster");
             landingGearRoot.transform.SetParent(rocketRoot.transform, false);
-            for (int legIdx = 0; legIdx < 6; legIdx++)
+            Transform[] legPivots = new Transform[4];
+            Transform[] legPistons = new Transform[4];
+            for (int legIdx = 0; legIdx < 4; legIdx++)
             {
-                float angle = legIdx * 60f * Mathf.Deg2Rad;
-                GameObject leg = new GameObject($"LandingLeg_{legIdx + 1}");
-                leg.transform.SetParent(landingGearRoot.transform, false);
-                leg.transform.localPosition = new Vector3(Mathf.Cos(angle) * 2.25f, -19.5f, Mathf.Sin(angle) * 2.25f);
+                float angle = (legIdx * 90f + 45f) * Mathf.Deg2Rad;
+                float cosA = Mathf.Cos(angle);
+                float sinA = Mathf.Sin(angle);
 
-                // Основная стойка опоры
+                GameObject legPivot = new GameObject($"LandingLeg_{legIdx + 1}_Pivot");
+                legPivot.transform.SetParent(landingGearRoot.transform, false);
+                legPivot.transform.localPosition = new Vector3(cosA * 2.22f, -18.5f, sinA * 2.22f);
+                legPivots[legIdx] = legPivot.transform;
+
+                // Внешняя силовая гидравлическая стойка (от шарнира под углом наружу)
                 GameObject strut = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 strut.name = "Hydraulic_Strut";
-                strut.transform.SetParent(leg.transform, false);
-                strut.transform.localPosition = new Vector3(Mathf.Cos(angle) * 1.2f, -2.5f, Mathf.Sin(angle) * 1.2f);
-                strut.transform.localScale = new Vector3(0.28f, 3.2f, 0.28f);
-                strut.transform.localRotation = Quaternion.Euler(Mathf.Sin(angle) * 28f, 0f, -Mathf.Cos(angle) * 28f);
-                strut.GetComponent<Renderer>().sharedMaterial = raptorInconelMat;
+                strut.transform.SetParent(legPivot.transform, false);
+                strut.transform.localPosition = new Vector3(cosA * 1.15f, -2.55f, sinA * 1.15f);
+                strut.transform.localScale = new Vector3(0.30f, 2.85f, 0.30f);
+                strut.transform.localRotation = Quaternion.Euler(sinA * 24f, 0f, -cosA * 24f);
+                strut.GetComponent<Renderer>().sharedMaterial = landingGearMat;
+                UnityEngine.Object.DestroyImmediate(strut.GetComponent<Collider>());
 
-                // Башмак опоры (Footpad)
+                // Вторая диагональная распорка-подкос
+                GameObject brace = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                brace.name = "Actuator_Brace";
+                brace.transform.SetParent(legPivot.transform, false);
+                brace.transform.localPosition = new Vector3(cosA * 0.65f, -2.1f, sinA * 0.65f);
+                brace.transform.localScale = new Vector3(0.14f, 1.55f, 0.14f);
+                brace.transform.localRotation = Quaternion.Euler(-sinA * 38f, 0f, cosA * 38f);
+                brace.GetComponent<Renderer>().sharedMaterial = steelBodyMat;
+                UnityEngine.Object.DestroyImmediate(brace.GetComponent<Collider>());
+
+                // Выдвижной телескопический шток амортизатора с башмаком
+                GameObject pistonHolder = new GameObject("Telescopic_Piston");
+                pistonHolder.transform.SetParent(legPivot.transform, false);
+                pistonHolder.transform.localPosition = new Vector3(cosA * 2.25f, -6.11f, sinA * 2.25f);
+                legPistons[legIdx] = pistonHolder.transform;
+
+                GameObject pistonRod = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                pistonRod.name = "Piston_Chrome_Rod";
+                pistonRod.transform.SetParent(pistonHolder.transform, false);
+                pistonRod.transform.localPosition = new Vector3(-cosA * 0.20f, 0.85f, -sinA * 0.20f);
+                pistonRod.transform.localScale = new Vector3(0.18f, 1.0f, 0.18f);
+                pistonRod.transform.localRotation = Quaternion.Euler(sinA * 14f, 0f, -cosA * 14f);
+                pistonRod.GetComponent<Renderer>().sharedMaterial = steelBodyMat;
+                UnityEngine.Object.DestroyImmediate(pistonRod.GetComponent<Collider>());
+
                 GameObject footpad = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 footpad.name = "Footpad_Disk";
-                footpad.transform.SetParent(leg.transform, false);
-                footpad.transform.localPosition = new Vector3(Mathf.Cos(angle) * 2.5f, -5.2f, Mathf.Sin(angle) * 2.5f);
-                footpad.transform.localScale = new Vector3(1.2f, 0.18f, 1.2f);
-                footpad.GetComponent<Renderer>().sharedMaterial = heatShieldTpsMat;
+                footpad.transform.SetParent(pistonHolder.transform, false);
+                footpad.transform.localPosition = Vector3.zero; // Низ башмака: -18.5 - 6.11 - 0.09 = -24.70
+                footpad.transform.localScale = new Vector3(1.45f, 0.09f, 1.45f);
+                footpad.GetComponent<Renderer>().sharedMaterial = footpadMat;
+                UnityEngine.Object.DestroyImmediate(footpad.GetComponent<Collider>());
             }
 
             // =========================================================
-            // 7. СИСТЕМЫ ЧАСТИЦ (VFX): ПЛАМЯ, ДИСКИ МАХА, ПЛАЗМА, СВЕТ
+            // 7. СИСТЕМЫ ЧАСТИЦ (VFX KENNEY CC0): ПЛАМЯ, ДИСКИ МАХА, ПЛАЗМА, RCS
             // =========================================================
-            // А. Сверхзвуковая струя двигателей
+            // А. Сверхзвуковая струя двигателей (Kenney flame_01 Additive)
             GameObject plumeObj = new GameObject("VFX_MainEnginePlume");
             plumeObj.transform.SetParent(gimbalRoot.transform, false);
-            plumeObj.transform.localPosition = Vector3.zero;
+            plumeObj.transform.localPosition = new Vector3(0f, -0.4f, 0f);
             plumeObj.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
 
             ParticleSystem plumePs = plumeObj.AddComponent<ParticleSystem>();
+            var plumeRend = plumeObj.GetComponent<ParticleSystemRenderer>();
+            plumeRend.sharedMaterial = CreateKenneyParticleMaterial(
+                "Assets/Textures/VFX_Kenney_CC0/flame_01.png",
+                "Assets/Materials/VFX/VFX_EnginePlume_Mat.mat",
+                "Legacy Shaders/Particles/Additive",
+                new Color(1f, 0.90f, 0.78f, 1f));
             var pMain = plumePs.main;
-            pMain.startLifetime = 0.55f;
-            pMain.startSpeed = 45f;
-            pMain.startSize = 2.8f;
-            pMain.startColor = new Color(1.0f, 0.62f, 0.18f, 0.98f);
+            pMain.startLifetime = 0.50f;
+            pMain.startSpeed = 48f;
+            pMain.startSize = 3.2f;
+            pMain.startColor = new Color(1.0f, 0.78f, 0.45f, 0.95f);
             pMain.playOnAwake = false;
-            pMain.maxParticles = 650;
+            pMain.maxParticles = 700;
             pMain.simulationSpace = ParticleSystemSimulationSpace.World;
             var pEmission = plumePs.emission;
-            pEmission.rateOverTime = 180f;
+            pEmission.rateOverTime = 220f;
             var pShape = plumePs.shape;
             pShape.shapeType = ParticleSystemShapeType.Cone;
-            pShape.angle = 8f;
-            pShape.radius = 0.8f;
+            pShape.angle = 7f;
+            pShape.radius = 0.85f;
+            var pSizeLife = plumePs.sizeOverLifetime;
+            pSizeLife.enabled = true;
+            pSizeLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.55f), new Keyframe(0.25f, 1.0f), new Keyframe(1f, 0.15f)));
 
-            // Б. Яркие диски Маха (Mach Diamonds)
+            // Б. Яркие диски Маха (Kenney flare_01 Additive)
             GameObject machObj = new GameObject("VFX_MachDiamonds");
             machObj.transform.SetParent(gimbalRoot.transform, false);
-            machObj.transform.localPosition = new Vector3(0f, -2.5f, 0f);
+            machObj.transform.localPosition = new Vector3(0f, -2.2f, 0f);
             machObj.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
             ParticleSystem machPs = machObj.AddComponent<ParticleSystem>();
+            var machRend = machObj.GetComponent<ParticleSystemRenderer>();
+            machRend.sharedMaterial = CreateKenneyParticleMaterial(
+                "Assets/Textures/VFX_Kenney_CC0/flare_01.png",
+                "Assets/Materials/VFX/VFX_MachDiamonds_Mat.mat",
+                "Legacy Shaders/Particles/Additive",
+                new Color(0.65f, 0.88f, 1f, 1f));
             var mMain = machPs.main;
-            mMain.startLifetime = 0.18f;
-            mMain.startSpeed = 15f;
-            mMain.startSize = 1.4f;
-            mMain.startColor = new Color(0.45f, 0.75f, 1.0f, 0.95f); // Голубовато-белые диски метанового пламени
+            mMain.startLifetime = 0.16f;
+            mMain.startSpeed = 24f;
+            mMain.startSize = 1.6f;
+            mMain.startColor = new Color(0.55f, 0.82f, 1.0f, 0.95f);
             mMain.playOnAwake = false;
             var mEmission = machPs.emission;
-            mEmission.rateOverTime = 90f;
+            mEmission.rateOverTime = 70f;
 
             // В. Динамический источник света пламени
             GameObject engineLightObj = new GameObject("Engine_Flame_PointLight");
@@ -501,56 +679,80 @@ namespace DSTU.VTVL.EditorTools
             engineLightObj.transform.localPosition = new Vector3(0f, -2.0f, 0f);
             Light engineLight = engineLightObj.AddComponent<Light>();
             engineLight.type = LightType.Point;
-            engineLight.range = 75f;
+            engineLight.range = 85f;
             engineLight.intensity = 8.5f;
-            engineLight.color = new Color(1.0f, 0.60f, 0.20f);
+            engineLight.color = new Color(1.0f, 0.65f, 0.25f);
             engineLight.shadows = LightShadows.Soft;
             engineLight.enabled = false;
 
-            // Г. Гиперзвуковая плазма входа (Reentry Plasma)
+            // Г. Гиперзвуковая плазма входа (Kenney fire_01 Additive)
             GameObject plasmaObj = new GameObject("VFX_ReentryPlasmaGlow");
             plasmaObj.transform.SetParent(rocketRoot.transform, false);
-            plasmaObj.transform.localPosition = new Vector3(0f, -10.0f, 1.8f); // Со стороны теплозащиты
+            plasmaObj.transform.localPosition = new Vector3(0f, -6.0f, 2.1f);
             ParticleSystem plasmaPs = plasmaObj.AddComponent<ParticleSystem>();
+            var plasmaRend = plasmaObj.GetComponent<ParticleSystemRenderer>();
+            plasmaRend.sharedMaterial = CreateKenneyParticleMaterial(
+                "Assets/Textures/VFX_Kenney_CC0/fire_01.png",
+                "Assets/Materials/VFX/VFX_ReentryPlasma_Mat.mat",
+                "Legacy Shaders/Particles/Additive",
+                new Color(1.0f, 0.42f, 0.12f, 0.9f));
             var plMain = plasmaPs.main;
-            plMain.startLifetime = 0.45f;
-            plMain.startSpeed = 16f;
-            plMain.startSize = 8.0f;
-            plMain.startColor = new Color(1.0f, 0.28f, 0.05f, 0.85f);
+            plMain.startLifetime = 0.42f;
+            plMain.startSpeed = 14f;
+            plMain.startSize = 7.5f;
+            plMain.startColor = new Color(1.0f, 0.35f, 0.08f, 0.88f);
             plMain.playOnAwake = false;
             plMain.maxParticles = 400;
             plMain.simulationSpace = ParticleSystemSimulationSpace.Local;
             var plEmission = plasmaPs.emission;
-            plEmission.rateOverTime = 180f;
+            plEmission.rateOverTime = 160f;
+            var plSizeLife = plasmaPs.sizeOverLifetime;
+            plSizeLife.enabled = true;
+            plSizeLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.4f), new Keyframe(0.5f, 1.0f), new Keyframe(1f, 0.2f)));
 
-            // Д. Пар и клубы пыли при посадке на баржу
+            // Д. Пар и клубы пыли при старте/посадке (Kenney smoke_04 Alpha Blended)
             GameObject steamObj = new GameObject("VFX_LandingSteamCloud");
             steamObj.transform.SetParent(rocketRoot.transform, false);
-            steamObj.transform.localPosition = new Vector3(0f, -22.0f, 0f);
+            steamObj.transform.localPosition = new Vector3(0f, -23.5f, 0f);
             ParticleSystem steamPs = steamObj.AddComponent<ParticleSystem>();
+            var steamRend = steamObj.GetComponent<ParticleSystemRenderer>();
+            steamRend.sharedMaterial = CreateKenneyParticleMaterial(
+                "Assets/Textures/VFX_Kenney_CC0/smoke_04.png",
+                "Assets/Materials/VFX/VFX_LandingSteam_Mat.mat",
+                "Legacy Shaders/Particles/Alpha Blended",
+                new Color(0.88f, 0.86f, 0.82f, 0.65f));
             var sMain = steamPs.main;
-            sMain.startLifetime = 2.2f;
-            sMain.startSpeed = 16f;
-            sMain.startSize = 6.0f;
-            sMain.startColor = new Color(0.92f, 0.95f, 1.0f, 0.7f);
+            sMain.startLifetime = 2.4f;
+            sMain.startSpeed = 18f;
+            sMain.startSize = 5.5f;
+            sMain.startColor = new Color(0.92f, 0.90f, 0.86f, 0.68f);
             sMain.playOnAwake = false;
             sMain.maxParticles = 700;
             sMain.simulationSpace = ParticleSystemSimulationSpace.World;
             var sEmission = steamPs.emission;
-            sEmission.rateOverTime = 220f;
+            sEmission.rateOverTime = 180f;
             var sShape = steamPs.shape;
             sShape.shapeType = ParticleSystemShapeType.Circle;
             sShape.radius = 4.5f;
+            var sSizeLife = steamPs.sizeOverLifetime;
+            sSizeLife.enabled = true;
+            sSizeLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.5f), new Keyframe(1f, 2.2f)));
+
+            // Е. Маневровые газовые сопла RCS в носовой части (Kenney smoke_04 Alpha Blended)
+            ParticleSystem rcsLeftPs = CreateRcsThrusterSystem("VFX_RcsLeft", rocketRoot.transform, new Vector3(-2.15f, 19.0f, 0f), Quaternion.Euler(0f, -90f, 0f), steamRend.sharedMaterial);
+            ParticleSystem rcsRightPs = CreateRcsThrusterSystem("VFX_RcsRight", rocketRoot.transform, new Vector3(2.15f, 19.0f, 0f), Quaternion.Euler(0f, 90f, 0f), steamRend.sharedMaterial);
 
             // =========================================================
             // 8. 3D-ТРАЕКТОРИЯ ПОЛЁТА (LINE RENDERER)
             // =========================================================
             LineRenderer line = rocketRoot.AddComponent<LineRenderer>();
             line.useWorldSpace = true;
-            line.startWidth = 5.0f;
-            line.endWidth = 2.5f;
+            line.startWidth = 1.4f;
+            line.endWidth = 0.45f;
+            line.startColor = new Color(0.86f, 0.87f, 0.90f, 0.72f);
+            line.endColor = new Color(0.85f, 0.61f, 0.15f, 0.25f);
             Material lineMat = new Material(Shader.Find("Sprites/Default"));
-            lineMat.color = new Color(0.0f, 0.95f, 1.0f, 0.85f);
+            lineMat.color = new Color(1f, 1f, 1f, 1f);
             line.sharedMaterial = lineMat;
             line.positionCount = 0;
 
@@ -565,6 +767,9 @@ namespace DSTU.VTVL.EditorTools
             bridge.MainEnginePlume = plumePs;
             bridge.LandingSteamPlume = steamPs;
             bridge.ReentryPlasmaGlow = plasmaPs;
+            bridge.LeftRcsPlume = rcsLeftPs;
+            bridge.RightRcsPlume = rcsRightPs;
+            bridge.VisualVerticalOffset = 24.7f;
             bridge.TrajectoryLine = line;
 
             // Контроллер продвинутых визуальных эффектов корабля
@@ -578,8 +783,19 @@ namespace DSTU.VTVL.EditorTools
             visualsCtrl.MachDiamondPlume = machPs;
             visualsCtrl.ReentryPlasma = plasmaPs;
             visualsCtrl.LandingSteam = steamPs;
+            visualsCtrl.RcsThrusterLeft = rcsLeftPs;
+            visualsCtrl.RcsThrusterRight = rcsRightPs;
+            visualsCtrl.CryoVentPlume = ventPs;
+            visualsCtrl.LandingLegPivots = legPivots;
+            visualsCtrl.LandingLegPistons = legPistons;
+            visualsCtrl.WindsockPadA = windsockPadA;
+            visualsCtrl.WindsockPadB = windsockPadB;
+            visualsCtrl.PadBSkyBeacon = skyBeacon;
             visualsCtrl.EnginePointLight = engineLight;
             visualsCtrl.EngineGimbalCluster = gimbalRoot.transform;
+            visualsCtrl.HeatShieldTpsMaterial = heatShieldTpsMat;
+            visualsCtrl.SteelHullMaterial = steelBodyMat;
+            visualsCtrl.RaptorNozzleMaterial = raptorInconelMat;
 
             atmoCtrl.PhysicsBridge = bridge;
 
@@ -588,8 +804,10 @@ namespace DSTU.VTVL.EditorTools
             // =========================================================
             GameObject cameraObj = new GameObject("Main Camera");
             Camera cam = cameraObj.AddComponent<Camera>();
-            cam.nearClipPlane = 0.5f;
-            cam.farClipPlane = 250000f; // Охват до 250 км космического масштаба
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.01f, 0.01f, 0.02f, 1f);
+            cam.nearClipPlane = 1.0f;
+            cam.farClipPlane = 2500000f; // Охват 2500 км (кривизна горизонта планеты из космоса)
             cam.fieldOfView = 60f;
             cameraObj.tag = "MainCamera";
 
@@ -597,10 +815,15 @@ namespace DSTU.VTVL.EditorTools
             follow.TargetRocket = rocketRoot.transform;
             follow.PhysicsBridge = bridge;
             follow.PadAPosition = new Vector3(0f, 8f, -95f);
-            follow.BargeBPosition = new Vector3(bargeX, 10f, 85f);
+            follow.BargeBPosition = new Vector3(padBX - 75f, padBY + 16f, padBZ + 85f);
+
+            terrainCtrl.PhysicsBridge = bridge;
+            terrainCtrl.LandingComplexPadB = padBGroup.transform;
+            terrainCtrl.CameraFollow = follow;
+            terrainCtrl.RebuildTerrainForActiveMission();
 
             // =========================================================
-            // 11. ИНТЕГРАЦИЯ ГРАФИЧЕСКОГО ХУДА (ИТ-2 / ИТ-4)
+            // 11. ИНТЕГРАЦИЯ ГРАФИЧЕСКОГО ХУДА HUD123 И МЕНЮ
             // =========================================================
             string hudPrefabPath = "Assets/Prefabs/HUD_Canvas.prefab";
             GameObject hudPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(hudPrefabPath);
@@ -613,25 +836,15 @@ namespace DSTU.VTVL.EditorTools
                     SceneManager.MoveGameObjectToScene(instantiatedHUD, scene);
                 }
                 instantiatedHUD.name = "HUD_Canvas";
-                var teleBridge = instantiatedHUD.GetComponent<DSTU.VTVL.HUD.HUDTelemetryBridge>();
-                if (teleBridge == null)
-                    teleBridge = instantiatedHUD.AddComponent<DSTU.VTVL.HUD.HUDTelemetryBridge>();
-                teleBridge.PhysicsBridge = bridge;
-                teleBridge.FindComponents();
-
-                var layoutMgr = instantiatedHUD.GetComponent<DSTU.VTVL.HUD.HUDLayoutManager>();
-                if (layoutMgr == null)
-                    layoutMgr = instantiatedHUD.AddComponent<DSTU.VTVL.HUD.HUDLayoutManager>();
-                layoutMgr.FindPanelReferences();
-                layoutMgr.DisableOpaqueBackground();
-                layoutMgr.HideFloatingMarkers();
-                layoutMgr.ApplyAestheticStyling();
-                layoutMgr.ApplyCornerLayout();
-                layoutMgr.SetupScaleWidget();
-                layoutMgr.SetupLaunchButton();
-                layoutMgr.SetupTimeWarpWidget();
-                layoutMgr.DisableAllButtonNavigation();
-                layoutMgr.ApplyScale(0.70f);
+                var hudUi = instantiatedHUD.GetComponent<DSTU.VTVL.HUD.HUD123FlightUI>();
+                if (hudUi != null)
+                {
+                    hudUi.PhysicsBridge = bridge;
+                    hudUi.TerrainController = terrainCtrl;
+                    hudUi.CameraFollow = follow;
+                    hudUi.Telemetry = logger;
+                    hudUi.DisableButtonKeyboardNavigation();
+                }
             }
             else
             {
@@ -651,8 +864,10 @@ namespace DSTU.VTVL.EditorTools
 
 
             // =========================================================
-            // 12. СОХРАНЕНИЕ СЦЕНЫ
+            // 12. СОХРАНЕНИЕ АССЕТОВ МАТЕРИАЛОВ И СЦЕНЫ
             // =========================================================
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
             string scenePath = "Assets/Scenes/VTVL_MainFlight.unity";
             EditorSceneManager.SaveScene(scene, scenePath);
             EditorBuildSettings.scenes = new EditorBuildSettingsScene[]
@@ -961,6 +1176,209 @@ namespace DSTU.VTVL.EditorTools
 
             filter.sharedMesh = mesh;
             return obj;
+        }
+
+        private static Texture2D SaveProceduralTextureAsset(Texture2D source, string assetPath, bool isNormalMap)
+        {
+            if (source == null) return null;
+            string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? Directory.GetCurrentDirectory();
+            string diskPath = Path.Combine(projectRoot, assetPath);
+            string diskDir = Path.GetDirectoryName(diskPath);
+            if (!string.IsNullOrEmpty(diskDir) && !Directory.Exists(diskDir))
+            {
+                Directory.CreateDirectory(diskDir);
+            }
+
+            byte[] png = source.EncodeToPNG();
+            File.WriteAllBytes(diskPath, png);
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+
+            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.wrapMode = source.wrapMode;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.anisoLevel = 4;
+                importer.sRGBTexture = !isNormalMap;
+                importer.textureType = isNormalMap ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                importer.SaveAndReimport();
+            }
+
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+        }
+
+        private static Material CreateKenneyParticleMaterial(string textureAssetPath, string matAssetPath, string preferredShader, Color tint)
+        {
+            Shader shader = Shader.Find(preferredShader)
+                         ?? Shader.Find("Particles/Additive")
+                         ?? Shader.Find("Sprites/Default");
+            Material mat = new Material(shader);
+            mat.name = Path.GetFileNameWithoutExtension(matAssetPath);
+            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(textureAssetPath);
+            if (tex != null)
+            {
+                if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
+            }
+            if (mat.HasProperty("_TintColor")) mat.SetColor("_TintColor", tint);
+            else if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
+            return SaveOrUpdateMaterialAsset(mat, matAssetPath);
+        }
+
+        private static ParticleSystem CreateRcsThrusterSystem(string name, Transform parent, Vector3 localPos, Quaternion localRot, Material sharedSmokeMat)
+        {
+            GameObject rcsObj = new GameObject(name);
+            rcsObj.transform.SetParent(parent, false);
+            rcsObj.transform.localPosition = localPos;
+            rcsObj.transform.localRotation = localRot;
+            ParticleSystem ps = rcsObj.AddComponent<ParticleSystem>();
+            var rend = rcsObj.GetComponent<ParticleSystemRenderer>();
+            rend.sharedMaterial = sharedSmokeMat;
+            var main = ps.main;
+            main.startLifetime = 0.25f;
+            main.startSpeed = 12f;
+            main.startSize = 0.9f;
+            main.startColor = new Color(0.92f, 0.97f, 1.0f, 0.55f);
+            main.playOnAwake = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            var em = ps.emission;
+            em.rateOverTime = 50f;
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Cone;
+            sh.angle = 10f;
+            sh.radius = 0.1f;
+            return ps;
+        }
+
+        private static Transform CreateWindsock(string name, Transform parent, Vector3 localPos, Material poleMat)
+        {
+            GameObject mast = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            mast.name = name + "_Pole";
+            mast.transform.SetParent(parent, false);
+            mast.transform.localPosition = localPos + new Vector3(0f, 4f, 0f);
+            mast.transform.localScale = new Vector3(0.22f, 4f, 0.22f);
+            mast.GetComponent<Renderer>().sharedMaterial = poleMat;
+            UnityEngine.Object.DestroyImmediate(mast.GetComponent<Collider>());
+
+            GameObject pivot = new GameObject(name + "_Pivot");
+            pivot.transform.SetParent(parent, false);
+            pivot.transform.localPosition = localPos + new Vector3(0f, 7.8f, 0f);
+
+            GameObject sock = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            sock.name = "Windsock_Cone";
+            sock.transform.SetParent(pivot.transform, false);
+            sock.transform.localPosition = new Vector3(1.6f, 0f, 0f);
+            sock.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            sock.transform.localScale = new Vector3(0.65f, 1.6f, 0.65f);
+            Material orangeMat = new Material(Shader.Find("Standard"));
+            orangeMat.color = new Color(1.0f, 0.42f, 0.08f);
+            orangeMat.EnableKeyword("_EMISSION");
+            orangeMat.SetColor("_EmissionColor", new Color(0.35f, 0.12f, 0.02f));
+            sock.GetComponent<Renderer>().sharedMaterial = orangeMat;
+            UnityEngine.Object.DestroyImmediate(sock.GetComponent<Collider>());
+
+            return pivot.transform;
+        }
+
+        private static Material SaveOrUpdateMaterialAsset(Material mat, string assetPath)
+        {
+            if (mat == null) return null;
+            string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? Directory.GetCurrentDirectory();
+            string diskDir = Path.GetDirectoryName(Path.Combine(projectRoot, assetPath));
+            if (!string.IsNullOrEmpty(diskDir) && !Directory.Exists(diskDir))
+            {
+                Directory.CreateDirectory(diskDir);
+            }
+
+            Material existing = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+            if (existing != null)
+            {
+                EditorUtility.CopySerialized(mat, existing);
+                EditorUtility.SetDirty(existing);
+                return existing;
+            }
+
+            AssetDatabase.CreateAsset(mat, assetPath);
+            return mat;
+        }
+
+        private static Mesh CreateCurvedPlanetHorizonMesh(float sizeMeters, int resolution)
+        {
+            Mesh mesh = new Mesh();
+            mesh.name = "CurvedPlanetHorizon_Mesh";
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+
+            int vCount = (resolution + 1) * (resolution + 1);
+            Vector3[] verts = new Vector3[vCount];
+            Vector2[] uvs = new Vector2[vCount];
+            Color[] cols = new Color[vCount];
+            int[] tris = new int[resolution * resolution * 6];
+
+            float half = sizeMeters * 0.5f;
+            float step = sizeMeters / resolution;
+            const double twoRe = 2.0 * 6371000.0;
+
+            int idx = 0;
+            for (int z = 0; z <= resolution; z++)
+            {
+                float lz = -half + z * step;
+                for (int x = 0; x <= resolution; x++)
+                {
+                    float lx = -half + x * step;
+                    double rSq = (double)lx * lx + (double)lz * lz;
+                    float y = (float)(-rSq / twoRe);
+                    verts[idx] = new Vector3(lx, y, lz);
+                    uvs[idx] = new Vector2((float)x / resolution * 180f, (float)z / resolution * 180f);
+
+                    float edgeT = Mathf.Clamp01(Mathf.Sqrt((float)rSq) / (half * 1.15f));
+                    Color innerTone = new Color(0.32f, 0.30f, 0.28f, 1f);
+                    Color limbTone = new Color(0.16f, 0.25f, 0.39f, 1f);
+                    cols[idx] = Color.Lerp(innerTone, limbTone, edgeT);
+                    idx++;
+                }
+            }
+
+            int tIdx = 0;
+            for (int z = 0; z < resolution; z++)
+            {
+                for (int x = 0; x < resolution; x++)
+                {
+                    int r0 = z * (resolution + 1);
+                    int r1 = (z + 1) * (resolution + 1);
+                    tris[tIdx++] = r0 + x;
+                    tris[tIdx++] = r1 + x;
+                    tris[tIdx++] = r1 + x + 1;
+                    tris[tIdx++] = r0 + x;
+                    tris[tIdx++] = r1 + x + 1;
+                    tris[tIdx++] = r0 + x + 1;
+                }
+            }
+
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.colors = cols;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Mesh SaveOrUpdateMeshAsset(Mesh mesh, string assetPath)
+        {
+            if (mesh == null) return null;
+            string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? Directory.GetCurrentDirectory();
+            string diskDir = Path.GetDirectoryName(Path.Combine(projectRoot, assetPath));
+            if (!string.IsNullOrEmpty(diskDir) && !Directory.Exists(diskDir))
+            {
+                Directory.CreateDirectory(diskDir);
+            }
+
+            Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
+            if (existing != null)
+            {
+                AssetDatabase.DeleteAsset(assetPath);
+            }
+            AssetDatabase.CreateAsset(mesh, assetPath);
+            return AssetDatabase.LoadAssetAtPath<Mesh>(assetPath) ?? mesh;
         }
     }
 }

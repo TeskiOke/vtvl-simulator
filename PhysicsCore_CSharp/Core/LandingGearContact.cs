@@ -46,6 +46,16 @@ namespace DSTU.VTVL.PhysicsCore
         public static LandingContactResult Evaluate(
             double posY, double velY, double velHoriz, double tiltDeg, double mass)
         {
+            return Evaluate(posY, velY, velHoriz, tiltDeg, mass, SimulationDifficulty.Normal, 0.0, checkDifficultyLimits: false);
+        }
+
+        /// <summary>
+        /// Полный расчёт контакта посадочных опор и вердикта миссии с учётом активного уровня сложности (Easy / Normal / Hard).
+        /// </summary>
+        public static LandingContactResult Evaluate(
+            double agl, double velY, double velHoriz, double tiltDeg, double mass,
+            SimulationDifficulty difficulty, double distanceToPadM, bool checkDifficultyLimits = true)
+        {
             LandingContactResult result = new LandingContactResult
             {
                 NormalForce = 0.0,
@@ -57,16 +67,12 @@ namespace DSTU.VTVL.PhysicsCore
                 Message = string.Empty
             };
 
-            // Если ракета выше касания опорами (длина развернутых опор 2.0 м)
-            double contactAltitude = 0.0;
-            if (posY > contactAltitude)
+            // Если ракета выше зоны контакта развёрнутых опор (до 2.5 м над поверхностью)
+            const double contactAltitude = 2.5;
+            if (agl > contactAltitude)
             {
                 return result;
             }
-
-            // Глубина внедрения штока амортизатора s = -posY
-            double stroke = Math.Max(0.0, -posY);
-            result.Stroke = stroke;
 
             // Суммарная жесткость 4 опор (4 * 80 кН/м = 320 кН/м)
             double totalK = RocketParameters.LegCount * RocketParameters.LegSpringStiffness;
@@ -74,10 +80,14 @@ namespace DSTU.VTVL.PhysicsCore
             // Суммарное демпфирование 4 опор (4 * 30 кН*с/м = 120 кН*с/м)
             double totalC = RocketParameters.LegCount * RocketParameters.LegDampingCoefficient;
 
-            // Скорость сжатия штока v_s = -velY
-            double compRate = -velY;
+            double stroke = agl < 0.0
+                ? -agl
+                : Math.Min(
+                    RocketParameters.LegMaxStroke,
+                    Math.Sqrt((Math.Max(RocketParameters.DryMass, mass) * velY * velY) / totalK) + 0.05);
+            result.Stroke = stroke;
 
-            // Упруго-вязкая сила Кельвина-Фойгта: F = K * s + C * v_s
+            double compRate = -velY;
             double fSpring = totalK * stroke;
             double fDamp = totalC * Math.Max(0.0, compRate);
             double fContact = Math.Max(0.0, fSpring + fDamp);
@@ -85,8 +95,10 @@ namespace DSTU.VTVL.PhysicsCore
             result.NormalForce = fContact;
             result.GForce = fContact / (Math.Max(RocketParameters.DryMass, mass) * RocketParameters.G0);
 
+            DifficultyProfile profile = DifficultySettings.GetProfile(difficulty);
+
             // 1. Проверка опрокидывания
-            if (tiltDeg > 15.0 || (velHoriz > 1.0 && Math.Abs(velY) < 1.0))
+            if (tiltDeg > 15.0 || (velHoriz > 1.0 && Math.Abs(velY) < 1.0 && !checkDifficultyLimits) || (checkDifficultyLimits && velHoriz > Math.Max(2.0, profile.MaxVh * 2.0)))
             {
                 result.IsCrashed = true;
                 result.OutcomeCategory = "Overturned";
@@ -103,8 +115,45 @@ namespace DSTU.VTVL.PhysicsCore
                 return result;
             }
 
-            // 3. Анализ качества штатной посадки
             double absVy = Math.Abs(velY);
+
+            // 3. Проверка с учётом выбранной матрицы сложности (Раздел 6 Регламента)
+            if (checkDifficultyLimits)
+            {
+                if (distanceToPadM > profile.MaxPadRadiusM * 2.5)
+                {
+                    result.IsCrashed = true;
+                    result.OutcomeCategory = "Crash";
+                    result.Message = $"Промах мимо площадки B: промах {distanceToPadM:F1} м > допуска {profile.MaxPadRadiusM:F0} м ({profile.ShortBadge})";
+                    return result;
+                }
+
+                bool withinTargetRadius = distanceToPadM <= profile.MaxPadRadiusM;
+                bool strictPass = withinTargetRadius && absVy <= profile.MaxVy && velHoriz <= profile.MaxVh && tiltDeg <= profile.MaxTiltDeg;
+                bool roughPass = distanceToPadM <= profile.MaxPadRadiusM * 1.6 && absVy <= (profile.MaxVy + 1.5) && velHoriz <= (profile.MaxVh + 0.6) && tiltDeg <= (profile.MaxTiltDeg + 3.0);
+
+                if (strictPass)
+                {
+                    result.IsLanded = true;
+                    result.OutcomeCategory = profile.Difficulty == SimulationDifficulty.Hard ? "Hard (Precision)" : profile.ShortBadge;
+                    result.Message = $"Идеальная посадка [{profile.ShortBadge}]! Точность {distanceToPadM:F1} м, Vy={absVy:F2} м/с, шток {stroke * 100.0:F0} см";
+                }
+                else if (roughPass)
+                {
+                    result.IsLanded = true;
+                    result.OutcomeCategory = "Rough";
+                    result.Message = $"Грубая посадка [{profile.ShortBadge}]: промах {distanceToPadM:F1} м, Vy={absVy:F2} м/с (лимит {profile.MaxVy:F1}), наклон {tiltDeg:F1}°";
+                }
+                else
+                {
+                    result.IsCrashed = true;
+                    result.OutcomeCategory = "Crash";
+                    result.Message = $"Авария [{profile.ShortBadge}]: Vy={absVy:F2}/{profile.MaxVy:F1} м/с, Vh={velHoriz:F2}/{profile.MaxVh:F1} м/с, θ={tiltDeg:F1}/{profile.MaxTiltDeg:F0}°, промах={distanceToPadM:F1}/{profile.MaxPadRadiusM:F0} м";
+                }
+                return result;
+            }
+
+            // 4. Совместимость со стандартными unit-тестами ИСС-4
             if (absVy <= 5.0 && stroke < RocketParameters.LegMaxStroke)
             {
                 result.IsLanded = true;

@@ -32,6 +32,14 @@ namespace DSTU.VTVL.Visuals
         public ParticleSystem LandingSteam;
         public ParticleSystem RcsThrusterLeft;
         public ParticleSystem RcsThrusterRight;
+        public ParticleSystem CryoVentPlume;
+
+        [Header("Посадочные опоры (шасси), ветроуказатели и маяк")]
+        public Transform[] LandingLegPivots;
+        public Transform[] LandingLegPistons;
+        public Transform WindsockPadA;
+        public Transform WindsockPadB;
+        public GameObject PadBSkyBeacon;
 
         [Header("Динамический свет двигателя")]
         public Light EnginePointLight;
@@ -40,8 +48,54 @@ namespace DSTU.VTVL.Visuals
         [Header("Сопло и подвес кардана TVC")]
         public Transform EngineGimbalCluster;
 
+        [Header("PBR-материалы для динамического свечения")]
+        public Material HeatShieldTpsMaterial;
+        public Material SteelHullMaterial;
+        public Material RaptorNozzleMaterial;
+
         private float _currentFlapAngleForward = 0f;
         private float _currentFlapAngleAft = 0f;
+        private float _nozzleHeat = 0f;
+        private float _legDeployVisual = 1f;
+        private float[] _legAnglesDeg;
+        private Vector3[] _pistonBaseLocalPos;
+
+        private void Start()
+        {
+            EnsurePbrMaterialsInitialized();
+            ConfigurePlumeGradients();
+            CacheLegTransforms();
+        }
+
+        private void CacheLegTransforms()
+        {
+            if (LandingLegPivots != null && LandingLegPivots.Length > 0)
+            {
+                _legAnglesDeg = new float[LandingLegPivots.Length];
+                for (int i = 0; i < LandingLegPivots.Length; i++)
+                {
+                    if (LandingLegPivots[i] != null)
+                        _legAnglesDeg[i] = Mathf.Atan2(LandingLegPivots[i].localPosition.z, LandingLegPivots[i].localPosition.x) * Mathf.Rad2Deg;
+                }
+            }
+            if (LandingLegPistons != null && LandingLegPistons.Length > 0)
+            {
+                _pistonBaseLocalPos = new Vector3[LandingLegPistons.Length];
+                for (int i = 0; i < LandingLegPistons.Length; i++)
+                {
+                    if (LandingLegPistons[i] != null)
+                        _pistonBaseLocalPos[i] = LandingLegPistons[i].localPosition;
+                }
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (HeatShieldTpsMaterial != null && HeatShieldTpsMaterial.HasProperty("_EmissionColor"))
+                HeatShieldTpsMaterial.SetColor("_EmissionColor", Color.black);
+            if (RaptorNozzleMaterial != null && RaptorNozzleMaterial.HasProperty("_EmissionColor"))
+                RaptorNozzleMaterial.SetColor("_EmissionColor", Color.black);
+        }
 
         private void Update()
         {
@@ -55,9 +109,12 @@ namespace DSTU.VTVL.Visuals
             if (state == null) return;
 
             UpdateFlapsArticulation(state);
+            UpdateLandingGearVisuals(state);
             UpdateEnginePlumeAndLight(state);
             UpdateReentryPlasma(state);
             UpdateRcsThrusters(state);
+            UpdateThermalGlowAndNozzleEmission(state);
+            UpdateEnvironmentVisuals(state);
         }
 
         /// <summary>
@@ -70,7 +127,7 @@ namespace DSTU.VTVL.Visuals
 
             string phase = state.FlightPhase ?? "";
 
-            if (phase.Contains("АТМОСФЕРНОЕ ТОРМОЖЕНИЕ") || phase.Contains("BELLY") || phase.Contains("ПЛАНИРОВАНИЕ"))
+            if (phase.Contains("АТМОСФЕРНОЕ ТОРМОЖЕНИЕ") || phase.Contains("BELLY") || phase.Contains("ПЛАНИРОВАНИЕ") || phase.Contains("СПУСК") || phase.Contains("РАЗВОРОТ RCS"))
             {
                 // Режим Belly-Flop: закрылки раскрыты на ~65° для балансировки лобового сопротивления
                 targetAngleForward = 65f;
@@ -133,10 +190,14 @@ namespace DSTU.VTVL.Visuals
                 if (engineFiring)
                 {
                     if (!MainEnginePlume.isPlaying) MainEnginePlume.Play();
-                    emission.rateOverTime = Mathf.Lerp(80f, 300f, throttle);
-                    main.startSize = Mathf.Lerp(2.0f, 4.2f, throttle) * vacuumExpansion;
-                    main.startSpeed = Mathf.Lerp(30f, 65f, throttle);
-                    shape.angle = Mathf.Lerp(5f, 24f, Mathf.Clamp01(altKm / 55f)); // В вакууме струя раскрывается колоколом
+                    emission.rateOverTime = Mathf.Lerp(80f, 320f, throttle);
+                    main.startSize = Mathf.Lerp(2.0f, 4.4f, throttle) * vacuumExpansion;
+                    main.startSpeed = Mathf.Lerp(32f, 68f, throttle);
+                    shape.angle = Mathf.Lerp(4.5f, 24f, Mathf.Clamp01(altKm / 55f)); // В вакууме струя раскрывается колоколом
+                    main.startColor = Color.Lerp(
+                        new Color(0.95f, 0.72f, 0.42f, 0.92f),
+                        new Color(0.68f, 0.80f, 1.00f, 0.82f),
+                        Mathf.Clamp01(altKm / 45f));
                 }
                 else
                 {
@@ -147,9 +208,13 @@ namespace DSTU.VTVL.Visuals
             // Диски Маха (Mach Diamonds) видны преимущественно в плотной атмосфере
             if (MachDiamondPlume != null)
             {
-                if (engineFiring && altKm < 35f && throttle > 0.6f)
+                var machMain = MachDiamondPlume.main;
+                var machEmission = MachDiamondPlume.emission;
+                if (engineFiring && altKm < 35f && throttle > 0.55f)
                 {
                     if (!MachDiamondPlume.isPlaying) MachDiamondPlume.Play();
+                    machEmission.rateOverTime = Mathf.Lerp(25f, 75f, throttle);
+                    machMain.startColor = Color.Lerp(new Color(0.55f, 0.78f, 1f, 0.92f), new Color(1f, 0.92f, 0.74f, 0.98f), throttle);
                 }
                 else
                 {
@@ -192,8 +257,8 @@ namespace DSTU.VTVL.Visuals
             float altKm = (float)(state.PosY / 1000.0);
             float totalSpeed = (float)state.TotalSpeed;
 
-            // Плазма зажигается при скорости > 1200 м/с на высотах 20-80 км
-            bool isHypersonicReentry = (altKm > 15f && altKm < 85f && totalSpeed > 1100f);
+            // Плазма зажигается при спуске со скоростью > 450 м/с на высотах 15-85 км
+            bool isHypersonicReentry = (altKm > 15f && altKm < 85f && state.VelY < -100.0 && totalSpeed > 450f);
 
             if (isHypersonicReentry)
             {
@@ -202,7 +267,7 @@ namespace DSTU.VTVL.Visuals
                 var main = ReentryPlasma.main;
                 var emission = ReentryPlasma.emission;
 
-                float intensity = Mathf.Clamp01((totalSpeed - 1100f) / 3500f);
+                float intensity = Mathf.Clamp01((totalSpeed - 450f) / 1000f);
                 emission.rateOverTime = Mathf.Lerp(50f, 250f, intensity);
                 main.startSize = Mathf.Lerp(3f, 8f, intensity);
 
@@ -223,12 +288,14 @@ namespace DSTU.VTVL.Visuals
             float altKm = (float)(state.PosY / 1000.0);
             float angularVel = (float)state.AngularVelocity;
 
-            // RCS работают преимущественно на высоте > 40 км при угловых ускорениях
-            bool isRcsActive = altKm > 35f && Mathf.Abs(angularVel) > 0.02f;
+            // RCS работают преимущественно на высоте > 35 км при угловых ускорениях или по команде автопилота
+            bool isRcsActive = state.IsRcsActive || (altKm > 35f && Mathf.Abs(angularVel) > 0.02f);
+            bool fireLeft = isRcsActive && (angularVel > 0.02f || (state.IsRcsActive && Mathf.Abs(angularVel) <= 0.02f));
+            bool fireRight = isRcsActive && (angularVel < -0.02f || (state.IsRcsActive && Mathf.Abs(angularVel) <= 0.02f));
 
             if (RcsThrusterLeft != null)
             {
-                if (isRcsActive && angularVel > 0.02f)
+                if (fireLeft)
                 {
                     if (!RcsThrusterLeft.isPlaying) RcsThrusterLeft.Play();
                 }
@@ -240,7 +307,7 @@ namespace DSTU.VTVL.Visuals
 
             if (RcsThrusterRight != null)
             {
-                if (isRcsActive && angularVel < -0.02f)
+                if (fireRight)
                 {
                     if (!RcsThrusterRight.isPlaying) RcsThrusterRight.Play();
                 }
@@ -249,6 +316,208 @@ namespace DSTU.VTVL.Visuals
                     if (RcsThrusterRight.isPlaying) RcsThrusterRight.Stop();
                 }
             }
+        }
+
+        private void EnsurePbrMaterialsInitialized()
+        {
+            if (SteelHullMaterial != null &&
+                (!SteelHullMaterial.HasProperty("_MainTex") || SteelHullMaterial.GetTexture("_MainTex") == null ||
+                 !SteelHullMaterial.HasProperty("_BumpMap") || SteelHullMaterial.GetTexture("_BumpMap") == null))
+            {
+                var (albedo, normal) = ProceduralTextureGenerator.CreateSteelHullTextures();
+                ProceduralTextureGenerator.ApplyPbrMaps(
+                    SteelHullMaterial, albedo, normal, null,
+                    metallic: 0.96f, smoothness: 0.90f, bumpScale: 0.65f,
+                    tiling: new Vector2(4f, 6f));
+            }
+
+            if (HeatShieldTpsMaterial != null &&
+                (!HeatShieldTpsMaterial.HasProperty("_MainTex") || HeatShieldTpsMaterial.GetTexture("_MainTex") == null ||
+                 !HeatShieldTpsMaterial.HasProperty("_BumpMap") || HeatShieldTpsMaterial.GetTexture("_BumpMap") == null))
+            {
+                var (albedo, normal, emission) = ProceduralTextureGenerator.CreateHexTpsTextures();
+                ProceduralTextureGenerator.ApplyPbrMaps(
+                    HeatShieldTpsMaterial, albedo, normal, emission,
+                    metallic: 0.06f, smoothness: 0.24f, bumpScale: 1.15f,
+                    emissionColor: Color.black,
+                    tiling: new Vector2(4f, 6f));
+            }
+
+            if (RaptorNozzleMaterial != null &&
+                (!RaptorNozzleMaterial.HasProperty("_MainTex") || RaptorNozzleMaterial.GetTexture("_MainTex") == null ||
+                 !RaptorNozzleMaterial.HasProperty("_BumpMap") || RaptorNozzleMaterial.GetTexture("_BumpMap") == null))
+            {
+                var (albedo, normal, emission) = ProceduralTextureGenerator.CreateRaptorNozzleTextures();
+                ProceduralTextureGenerator.ApplyPbrMaps(
+                    RaptorNozzleMaterial, albedo, normal, emission,
+                    metallic: 0.88f, smoothness: 0.74f, bumpScale: 0.9f,
+                    emissionColor: Color.black);
+            }
+        }
+
+        private void ConfigurePlumeGradients()
+        {
+            if (MainEnginePlume != null)
+            {
+                var colOverLife = MainEnginePlume.colorOverLifetime;
+                colOverLife.enabled = true;
+                Gradient grad = new Gradient();
+                grad.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(new Color(0.86f, 0.93f, 1.00f), 0.00f),
+                        new GradientColorKey(new Color(0.42f, 0.62f, 1.00f), 0.28f),
+                        new GradientColorKey(new Color(0.96f, 0.56f, 0.24f), 0.68f),
+                        new GradientColorKey(new Color(0.45f, 0.22f, 0.14f), 1.00f)
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(0.95f, 0.00f),
+                        new GradientAlphaKey(0.82f, 0.35f),
+                        new GradientAlphaKey(0.35f, 0.78f),
+                        new GradientAlphaKey(0.00f, 1.00f)
+                    });
+                colOverLife.color = new ParticleSystem.MinMaxGradient(grad);
+            }
+
+            if (MachDiamondPlume != null)
+            {
+                var colOverLife = MachDiamondPlume.colorOverLifetime;
+                colOverLife.enabled = true;
+                Gradient grad = new Gradient();
+                grad.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(new Color(0.92f, 0.97f, 1.00f), 0.00f),
+                        new GradientColorKey(new Color(0.50f, 0.76f, 1.00f), 0.45f),
+                        new GradientColorKey(new Color(1.00f, 0.78f, 0.38f), 1.00f)
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(1.00f, 0.00f),
+                        new GradientAlphaKey(0.75f, 0.60f),
+                        new GradientAlphaKey(0.00f, 1.00f)
+                    });
+                colOverLife.color = new ParticleSystem.MinMaxGradient(grad);
+            }
+        }
+
+        /// <summary>
+        /// Динамическое тепловое свечение плиток TPS при гиперзвуковом входе (>450°C)
+        /// и разогрев сопел Raptor от тяги двигателей с тепловой инерцией остывания.
+        /// </summary>
+        private void UpdateThermalGlowAndNozzleEmission(RocketState state)
+        {
+            if (HeatShieldTpsMaterial != null)
+            {
+                float tempC = (float)state.SkinTemperature;
+                float heatFactor = tempC > 450f ? Mathf.Clamp01((tempC - 450f) / 950f) : 0f;
+                Color cherryRed = new Color(0.65f, 0.08f, 0.015f);
+                Color brightOrange = new Color(2.25f, 0.72f, 0.14f);
+                Color glow = heatFactor <= 0.001f
+                    ? Color.black
+                    : Color.Lerp(cherryRed * (heatFactor * 2f), brightOrange, Mathf.Clamp01((heatFactor - 0.35f) / 0.65f));
+
+                HeatShieldTpsMaterial.EnableKeyword("_EMISSION");
+                if (HeatShieldTpsMaterial.HasProperty("_EmissionColor"))
+                    HeatShieldTpsMaterial.SetColor("_EmissionColor", glow);
+            }
+
+            if (RaptorNozzleMaterial != null)
+            {
+                bool engineFiring = state.Throttle > 0.01 && state.Fuel > 0.1 && !state.IsLanded && !state.IsCrashed;
+                float targetHeat = engineFiring
+                    ? Mathf.Clamp01((float)state.Throttle)
+                    : 0f;
+                float rate = targetHeat > _nozzleHeat ? 2.2f : 0.45f; // Нагрев быстрее остывания
+                _nozzleHeat = Mathf.MoveTowards(_nozzleHeat, targetHeat, Time.deltaTime * rate);
+
+                Color nozzleGlow = _nozzleHeat <= 0.001f
+                    ? Color.black
+                    : Color.Lerp(new Color(0.35f, 0.06f, 0.01f), new Color(1.65f, 0.50f, 0.09f), _nozzleHeat);
+
+                RaptorNozzleMaterial.EnableKeyword("_EMISSION");
+                if (RaptorNozzleMaterial.HasProperty("_EmissionColor"))
+                    RaptorNozzleMaterial.SetColor("_EmissionColor", nozzleGlow);
+            }
+        }
+
+        /// <summary>
+        /// Складывает посадочные опоры к корпусу при выведении и выпускает перед Hoverslam,
+        /// а также анимирует сжатие телескопического штока при касании грунта (State.LegStroke).
+        /// </summary>
+        private void UpdateLandingGearVisuals(RocketState state)
+        {
+            if (LandingLegPivots == null || LandingLegPivots.Length == 0) return;
+            if (_legAnglesDeg == null || _legAnglesDeg.Length != LandingLegPivots.Length) CacheLegTransforms();
+
+            float targetDeploy;
+            if (!state.HasLiftoff || state.IsLanded || state.IsCrashed)
+                targetDeploy = 1f;
+            else if (state.VelY < 0f && state.AltitudeAGL <= 185.0)
+                targetDeploy = Mathf.Clamp01((float)((185.0 - state.AltitudeAGL) / 100.0));
+            else
+                targetDeploy = 0f;
+
+            _legDeployVisual = Mathf.MoveTowards(_legDeployVisual, targetDeploy, Time.deltaTime * 1.4f);
+            float foldAngle = Mathf.Lerp(108f, 0f, _legDeployVisual);
+
+            for (int i = 0; i < LandingLegPivots.Length; i++)
+            {
+                Transform pivot = LandingLegPivots[i];
+                if (pivot == null) continue;
+                // В локальной системе стойки вращаем вокруг тангенциальной оси, чтобы нога прижималась вверх к баку
+                float rad = _legAnglesDeg[i] * Mathf.Deg2Rad;
+                Vector3 tangentAxis = new Vector3(-Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+                pivot.localRotation = Quaternion.AngleAxis(foldAngle, tangentAxis);
+            }
+
+            if (LandingLegPistons != null && _pistonBaseLocalPos != null)
+            {
+                float strokeShift = Mathf.Clamp((float)state.LegStroke, 0f, 1.2f);
+                for (int i = 0; i < LandingLegPistons.Length; i++)
+                {
+                    Transform piston = LandingLegPistons[i];
+                    if (piston != null)
+                        piston.localPosition = _pistonBaseLocalPos[i] + new Vector3(0f, strokeShift, 0f);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Анимирует ветроуказатели на Pad A / Pad B, снос дыма ветром и видимость небесного маяка Pad B.
+        /// </summary>
+        private void UpdateEnvironmentVisuals(RocketState state)
+        {
+            float windSpeed = (float)state.TotalWindSpeed;
+            float windDirDeg = (float)state.WindDirectionDeg;
+            float droopDeg = Mathf.Lerp(68f, 5f, Mathf.Clamp01(windSpeed / 18f));
+            Quaternion windRot = Quaternion.Euler(0f, -windDirDeg, droopDeg);
+
+            if (WindsockPadA != null) WindsockPadA.rotation = windRot;
+            if (WindsockPadB != null) WindsockPadB.rotation = windRot;
+
+            Vector3 windVel = new Vector3((float)state.WindSpeedX, 1.5f, (float)state.WindSpeedZ);
+            ApplyParticleWind(LandingSteam, windVel * 0.65f);
+            ApplyParticleWind(CryoVentPlume, windVel);
+
+            if (PadBSkyBeacon != null)
+            {
+                bool hideClose = state.TargetDistanceHoriz < 450.0 && state.AltitudeAGL < 400.0;
+                if (PadBSkyBeacon.activeSelf == hideClose)
+                    PadBSkyBeacon.SetActive(!hideClose);
+            }
+        }
+
+        private static void ApplyParticleWind(ParticleSystem ps, Vector3 windVel)
+        {
+            if (ps == null) return;
+            var vel = ps.velocityOverLifetime;
+            vel.enabled = true;
+            vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(windVel.x * 0.85f, windVel.x * 1.15f);
+            vel.y = new ParticleSystem.MinMaxCurve(1.0f, 3.0f);
+            vel.z = new ParticleSystem.MinMaxCurve(windVel.z * 0.85f, windVel.z * 1.15f);
         }
     }
 }
