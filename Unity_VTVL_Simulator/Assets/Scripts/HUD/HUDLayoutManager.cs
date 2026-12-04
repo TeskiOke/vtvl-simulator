@@ -385,7 +385,7 @@ namespace DSTU.VTVL.HUD
                     TMP_Text hkTxt = hotkeysTextTf.GetComponent<TMP_Text>();
                     if (hkTxt != null)
                     {
-                        hkTxt.text = "<b><color=#38E0FF>⌨️  УПРАВЛЕНИЕ  ПОЛЕТОМ</color></b>\n\n" +
+                        hkTxt.text = "<b><color=#38E0FF>УПРАВЛЕНИЕ ПОЛЁТОМ</color></b>\n\n" +
                                      "<color=#00E5FF><b>ПРОБЕЛ</b></color>  —  Старт ракеты / Тяга 100%\n" +
                                      "<color=#00E5FF><b>TAB</b></color>        —  Автопилот / Ручной режим\n" +
                                      "<color=#00E5FF><b>[ / ]</b></color>      —  Ускорение (1x / 10x / 25x)\n" +

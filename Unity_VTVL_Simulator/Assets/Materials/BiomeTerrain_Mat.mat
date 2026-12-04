@@ -41,7 +41,7 @@ Material:
     - _Glossiness: 0.14
     - _Metallic: 0.04
     m_Colors:
-    - _CenterXZ: {r: 45984.85, g: -24600, b: 0, a: 0}
+    - _CenterXZ: {r: 19772.95, g: -34650.65, b: 0, a: 0}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
     - _HorizonColor: {r: 0.36, g: 0.45, b: 0.56, a: 1}
   m_BuildTextureStacks: []

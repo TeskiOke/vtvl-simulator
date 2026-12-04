@@ -86,9 +86,7 @@ namespace DSTU.VTVL.EditorTools
             GameObject flightGroup = CreateStretchRect("FlightHudGroup", scaledRoot).gameObject;
             ui.FlightHudGroup = flightGroup;
 
-            // =========================================================================
             // 1. TOP-LEFT STACK: Скорость, Высота, Вариометр (9-slice #141518, крупный текст)
-            // =========================================================================
             RectTransform topLeft = CreateAnchoredPanel(
                 "TopLeftPanel", flightGroup.transform,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
@@ -98,9 +96,7 @@ namespace DSTU.VTVL.EditorTools
             ui.AltitudeValueText = BuildMetricCard(topLeft, "AltitudeCard", -104f, 92f, "ВЫСОТА", "0 м", spAlt, spCard9, out ui.AglValueText, "AGL 0 м");
             ui.VariometerValueText = BuildMetricCard(topLeft, "VariometerCard", -208f, 92f, "ВАРИОМЕТР", "0 м/с", spVario, spCard9, out _, "Вертикальная Vy");
 
-            // =========================================================================
             // 2. TOP-RIGHT STACK: Перегрузка, Топливо, Автопилот (9-slice #141518)
-            // =========================================================================
             RectTransform topRight = CreateAnchoredPanel(
                 "TopRightPanel", flightGroup.transform,
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
@@ -145,9 +141,7 @@ namespace DSTU.VTVL.EditorTools
             CreateLabel("AutoTitle", autoCard, new Vector2(72f, -12f), new Vector2(220f, 22f), "АВТОПИЛОТ [TAB]", 15f, FontStyles.Bold, ColTextSecondary, TextAlignmentOptions.Left);
             ui.AutopilotStatusText = CreateLabel("AutoStatus", autoCard, new Vector2(72f, -40f), new Vector2(260f, 32f), "ВКЛ [GNC]", 23f, FontStyles.Bold, ColNominalGreen, TextAlignmentOptions.Left);
 
-            // =========================================================================
             // 3. TOP-CENTER BAR: Фаза, Сложность, Цель Pad B, Ветер и Drag
-            // =========================================================================
             RectTransform topBar = CreateSlicedPanel(
                 "TopCenterTelemetryBar", flightGroup.transform,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
@@ -172,9 +166,7 @@ namespace DSTU.VTVL.EditorTools
                 ui.CameraButtons[c] = BuildMiniButton(topBar, $"BtnCam{c + 1}", new Vector2(244f + c * 114f, -102f), new Vector2(106f, 32f), camLabels[c], spBtn9, out _);
             }
 
-            // =========================================================================
             // 4. BOTTOM-LEFT: Рабочий Авиагоризонт строго внутри кольца
-            // =========================================================================
             RectTransform horizonRoot = CreateAnchoredPanel(
                 "HorizonRoot", flightGroup.transform,
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
@@ -231,9 +223,7 @@ namespace DSTU.VTVL.EditorTools
             ui.HorizonAttitudeText = CreateLabel("AttitudeReadout", attPill, new Vector2(6f, -4f), new Vector2(252f, 26f),
                 "ТАНГАЖ 90.0° | КУРС 0°", 15f, FontStyles.Bold, ColTextPrimary, TextAlignmentOptions.Center);
 
-            // =========================================================================
             // 5. BOTTOM-RIGHT: Чистая карточка клавиш (2 столбца) + 3 кнопки действий
-            // =========================================================================
             RectTransform botRight = CreateAnchoredPanel(
                 "BottomRightPanel", flightGroup.transform,
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
@@ -267,9 +257,7 @@ namespace DSTU.VTVL.EditorTools
             ui.QuickNewTargetBtn = BuildActionButton(botRight, "BtnQuickNewTarget", new Vector2(144f, -200f), new Vector2(144f, 48f), "ЦЕЛЬ B", ColBtnIdle, spBtn9, 15.5f);
             ui.QuickPauseBtn = BuildActionButton(botRight, "BtnQuickPause", new Vector2(298f, -200f), new Vector2(132f, 48f), "МЕНЮ", ColSurface, spBtn9, 15.5f);
 
-            // =========================================================================
             // 6. 3D-МАРКЕР ЦЕЛИ PAD B НА ЭКРАНЕ
-            // =========================================================================
             RectTransform reticle = CreateSlicedPanel(
                 "PadB_Reticle", flightGroup.transform,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
@@ -278,9 +266,7 @@ namespace DSTU.VTVL.EditorTools
             ui.PadBReticleText = CreateLabel("ReticleText", reticle, new Vector2(6f, -5f), new Vector2(142f, 48f), "[B] PAD B\n0 км", 15f, FontStyles.Bold, ColAccentAmber, TextAlignmentOptions.Center);
             reticle.gameObject.SetActive(false);
 
-            // =========================================================================
             // 7-9. МЕНЮ (Главное, Пауза, Итоги)
-            // =========================================================================
             BuildMainMenu(root.transform, ui, spCard9, spBtn9);
             BuildPauseMenu(root.transform, ui, spCard9, spBtn9);
             BuildResultMenu(root.transform, ui, spCard9, spBtn9);

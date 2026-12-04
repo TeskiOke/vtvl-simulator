@@ -184,8 +184,8 @@ namespace DSTU.VTVL.UnityAdapters
             if (s.IsLanded)
             {
                 MissionResult = Math.Abs(TouchdownVy) <= (float)RocketParameters.MaxTouchdownVy
-                    ? $"🏆 МЯГКАЯ ПОСАДКА [{badge}] (PASS)"
-                    : $"⚠️ ГРУБАЯ ПОСАДКА [{badge}]";
+                    ? $"МЯГКАЯ ПОСАДКА [{badge}] (PASS)"
+                    : $"ГРУБАЯ ПОСАДКА [{badge}]";
             }
             else
             {
@@ -300,6 +300,10 @@ namespace DSTU.VTVL.UnityAdapters
                 sb.AppendLine(".metric { background: #21262d; padding: 15px; border-radius: 6px; border-left: 4px solid #58a6ff; }");
                 sb.AppendLine(".metric-val { font-size: 20px; font-weight: bold; color: #3fb950; margin-top: 5px; }");
                 sb.AppendLine(".charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }");
+                sb.AppendLine(".chbox { position: relative; height: 340px; background:#0f141b; border:1px solid #30363d; border-radius:8px; padding:10px; }");
+                sb.AppendLine(".legend { display:flex; flex-wrap:wrap; gap:6px 18px; margin:8px 0 4px; font-size:13px; color:#c9d1d9; }");
+                sb.AppendLine(".ph span { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:6px; vertical-align:-1px; }");
+                sb.AppendLine("@media (max-width:1000px){ .charts-grid{grid-template-columns:1fr;} }");
                 sb.AppendLine("table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }");
                 sb.AppendLine("th, td { padding: 8px 12px; text-align: right; border-bottom: 1px solid #30363d; }");
                 sb.AppendLine("th { background: #21262d; color: #8b949e; }");
@@ -313,7 +317,7 @@ namespace DSTU.VTVL.UnityAdapters
 
                 // Шапка
                 sb.AppendLine("<div class='card'>");
-                sb.AppendLine("<div class='title'>🚀 ОФИЦИАЛЬНЫЙ ТЕЛЕМЕТРИЧЕСКИЙ ОТЧЁТ ПОЛЁТА VTVL-30</div>");
+                sb.AppendLine("<div class='title'>Телеметрический отчёт полёта VTVL-30</div>");
                 sb.AppendLine("<div>Кейс 8.1 «Симулятор вертикального взлёта и посадки» | ДГТУ Группа 03 | Численное ядро: RK4 / Эйлер</div>");
 
                 string badgeClass = MissionResult.Contains("PASS") ? "badge badge-pass" : "badge badge-fail";
@@ -333,18 +337,17 @@ namespace DSTU.VTVL.UnityAdapters
 
                 // Графики
                 sb.AppendLine("<div class='card'>");
-                sb.AppendLine("<div class='title'>📈 ГРАФИКИ ПОЛЁТА</div>");
+                sb.AppendLine("<div class='title'>Графики полёта</div>");
+                sb.AppendLine("<div id='phaseLegend' class='legend'></div>");
                 sb.AppendLine("<div class='charts-grid'>");
-                sb.AppendLine("<div><canvas id='chartTrajectory'></canvas></div>");
-                sb.AppendLine("<div><canvas id='chartAltitude'></canvas></div>");
-                sb.AppendLine("<div><canvas id='chartSpeed'></canvas></div>");
-                sb.AppendLine("<div><canvas id='chartGForce'></canvas></div>");
+                foreach (var cid in new[] { "chartTrajectory", "chartAltitude", "chartSpeed", "chartVy", "chartGForce", "chartThrottle", "chartHeat", "chartQ" })
+                    sb.AppendLine($"<div class='chbox'><canvas id='{cid}'></canvas></div>");
                 sb.AppendLine("</div>");
                 sb.AppendLine("</div>");
 
                 // Посекундная таблица
                 sb.AppendLine("<div class='card'>");
-                sb.AppendLine($"<div class='title'>📋 ПОСЕКУНДНЫЙ ЖУРНАЛ ТЕЛЕМЕТРИИ ({SecondBySecondLog.Count} СЕК)</div>");
+                sb.AppendLine($"<div class='title'>Посекундный журнал телеметрии ({SecondBySecondLog.Count} СЕК)</div>");
                 sb.AppendLine("<div style='overflow-x:auto; max-height:450px;'>");
                 sb.AppendLine("<table>");
                 sb.AppendLine("<thead><tr><th>t, с</th><th>Высота, м</th><th>Дальность, м</th><th>Vy, м/с</th><th>Vx, м/с</th><th>V, м/с</th><th>Тангаж, °</th><th>Сопло, °</th><th>q_тепл, кВт/м²</th><th>T_обш, °C</th><th>Тяга, %</th><th>G-Force</th><th>Масса, кг</th><th>Топливо, кг</th><th>Фаза</th></tr></thead>");
@@ -361,27 +364,60 @@ namespace DSTU.VTVL.UnityAdapters
 
                 sb.AppendLine("</tbody></table></div></div>");
 
-                // Скрипт графиков
+                // Скрипт графиков (линейные оси, тайминги фаз полёта)
+                var ci = System.Globalization.CultureInfo.InvariantCulture;
                 sb.AppendLine("<script>");
-                // 1. Траектория Y(X)
-                sb.AppendLine("new Chart(document.getElementById('chartTrajectory'), { type: 'line', data: { datasets: [{ label: 'Траектория Y(X) [км]', data: [");
-                foreach (var p in TrajectoryCurvePoints) sb.Append($"{{x:{p.x.ToString(System.Globalization.CultureInfo.InvariantCulture)},y:{p.y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}},");
-                sb.AppendLine("], borderColor: '#58a6ff', borderWidth: 2, fill: false, tension: 0.1 }] }, options: { scales: { x: { title: { display: true, text: 'Дальность X, км' } }, y: { title: { display: true, text: 'Высота Y, км' } } } } });");
-
-                // 2. Высота H(t)
-                sb.AppendLine("new Chart(document.getElementById('chartAltitude'), { type: 'line', data: { datasets: [{ label: 'Высота H(t) [км]', data: [");
-                foreach (var p in AltitudeTimePoints) sb.Append($"{{x:{p.x.ToString(System.Globalization.CultureInfo.InvariantCulture)},y:{p.y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}},");
-                sb.AppendLine("], borderColor: '#3fb950', borderWidth: 2, fill: false }] }, options: { scales: { x: { title: { display: true, text: 'Время t, с' } }, y: { title: { display: true, text: 'Высота, км' } } } } });");
-
-                // 3. Скорость V(t)
-                sb.AppendLine("new Chart(document.getElementById('chartSpeed'), { type: 'line', data: { datasets: [{ label: 'Скорость V(t) [м/с]', data: [");
-                foreach (var p in SpeedTimePoints) sb.Append($"{{x:{p.x.ToString(System.Globalization.CultureInfo.InvariantCulture)},y:{p.y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}},");
-                sb.AppendLine("], borderColor: '#d29922', borderWidth: 2, fill: false }] }, options: { scales: { x: { title: { display: true, text: 'Время t, с' } }, y: { title: { display: true, text: 'Скорость, м/с' } } } } });");
-
-                // 4. Перегрузка G(t)
-                sb.AppendLine("new Chart(document.getElementById('chartGForce'), { type: 'line', data: { datasets: [{ label: 'Перегрузка G(t) [g]', data: [");
-                foreach (var p in GForceTimePoints) sb.Append($"{{x:{p.x.ToString(System.Globalization.CultureInfo.InvariantCulture)},y:{p.y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}},");
-                sb.AppendLine("], borderColor: '#f85149', borderWidth: 2, fill: false }] }, options: { scales: { x: { title: { display: true, text: 'Время t, с' } }, y: { title: { display: true, text: 'G-Force' } } } } });");
+                sb.Append("const PH=[");
+                {
+                    int segStart = 0;
+                    for (int i = 1; i <= SecondBySecondLog.Count; i++)
+                    {
+                        bool end = i == SecondBySecondLog.Count || SecondBySecondLog[i].Phase != SecondBySecondLog[segStart].Phase;
+                        if (!end) continue;
+                        double t0 = SecondBySecondLog[segStart].Time;
+                        double t1 = i == SecondBySecondLog.Count ? SecondBySecondLog[i - 1].Time : SecondBySecondLog[i].Time;
+                        string nm = (SecondBySecondLog[segStart].Phase ?? "").Replace("\\", "").Replace("'", "").Replace("\"", "");
+                        sb.Append($"{{a:{t0.ToString(ci)},b:{t1.ToString(ci)},n:'{nm}'}},");
+                        segStart = i;
+                    }
+                }
+                sb.AppendLine("];");
+                sb.Append("const SEC=[");
+                foreach (var r in SecondBySecondLog)
+                    sb.Append(string.Format(ci, "[{0:F0},{1:F1},{2:F1},{3:F1},{4:F1},{5:F2},{6:F1},{7:F1},{8:F2}],",
+                        r.Time, r.PosX / 1000.0, r.PosY / 1000.0, r.VelY, r.TotalSpeed, r.GForce, r.ThrottlePct, r.SkinTempC, r.DynamicPressureKPa));
+                sb.AppendLine("];");
+                sb.Append("const HF=[");
+                foreach (var r in SecondBySecondLog) sb.Append(string.Format(ci, "{0:F1},", r.HeatFluxKW));
+                sb.AppendLine("];");
+                sb.Append("const DG=[");
+                foreach (var p in GForceTimePoints) sb.Append("{x:" + p.x.ToString("F2", ci) + ",y:" + p.y.ToString("F3", ci) + "},");
+                sb.AppendLine("];");
+                sb.AppendLine(@"
+const COL=['#2e9e62','#58a6ff','#d99b26','#bc6bd9','#e0662e','#2cb5b5','#d64545','#8fa3b8','#a3c43a','#e58fb2'];
+const bands={id:'bands',beforeDraw(c){const x=c.scales.x;if(!x||!c.options.plugins.bands)return;const a=c.chartArea,g=c.ctx;
+ PH.forEach((p,i)=>{const l=Math.max(x.getPixelForValue(p.a),a.left),r=Math.min(x.getPixelForValue(p.b),a.right);if(r<=l)return;
+  g.save();g.fillStyle=COL[i%COL.length]+'22';g.fillRect(l,a.top,r-l,a.bottom-a.top);g.fillStyle=COL[i%COL.length];g.fillRect(l,a.top,r-l,3);g.restore();});}};
+function mk(id,title,xl,yl,sets,bandsOn){
+ const cv=document.getElementById(id);
+ new Chart(cv,{type:'line',data:{datasets:sets.map((s,i)=>Object.assign({borderWidth:2,pointRadius:0,pointHoverRadius:4,fill:false,tension:0},s))},
+  options:{parsing:false,normalized:true,animation:false,maintainAspectRatio:false,interaction:{mode:'nearest',axis:'x',intersect:false},
+   plugins:{bands:bandsOn,decimation:{enabled:true,algorithm:'min-max'},title:{display:true,text:title,color:'#e6edf3',font:{size:15}},legend:{labels:{color:'#c9d1d9'}},
+    tooltip:{callbacks:{title:i=>(bandsOn?'t = ':'X = ')+i[0].parsed.x.toFixed(1)+(bandsOn?' с':' км')}}},
+   scales:{x:{type:'linear',title:{display:true,text:xl,color:'#c9d1d9'},ticks:{color:'#8b949e'},grid:{color:'#2a313a'}},
+           y:{title:{display:true,text:yl,color:'#c9d1d9'},ticks:{color:'#8b949e'},grid:{color:'#2a313a'}}}},plugins:[bands]});}
+const col=(k)=>SEC.map(r=>({x:r[0],y:r[k]}));
+mk('chartTrajectory','Траектория (высота от дальности)','Дальность X, км','Высота Y, км',[{label:'Y(X), км',borderColor:'#58a6ff',data:SEC.map(r=>({x:r[1],y:r[2]}))}],false);
+mk('chartAltitude','Высота по времени','Время t, с','Высота, км',[{label:'H(t), км',borderColor:'#3fb950',data:col(2)}],true);
+mk('chartSpeed','Скорость по времени','Время t, с','Скорость, м/с',[{label:'V(t), м/с',borderColor:'#d29922',data:col(4)}],true);
+mk('chartVy','Вертикальная скорость','Время t, с','Vy, м/с',[{label:'Vy(t), м/с',borderColor:'#2cb5b5',data:col(3)}],true);
+mk('chartGForce','Перегрузка','Время t, с','n, g',[{label:'G(t), g',borderColor:'#f85149',data:DG.length?DG:col(5)}],true);
+mk('chartThrottle','Тяга двигателя','Время t, с','Дроссель, %',[{label:'Тяга, %',borderColor:'#bc6bd9',stepped:true,data:col(6)}],true);
+mk('chartHeat','Нагрев теплозащиты','Время t, с','T обшивки, °C / q, кВт/м²',[{label:'T обшивки, °C',borderColor:'#e0662e',data:col(7)},{label:'Тепловой поток, кВт/м²',borderColor:'#d64545',borderDash:[5,4],data:HF.map((v,i)=>({x:SEC[i][0],y:v}))}],true);
+mk('chartQ','Скоростной напор','Время t, с','Q, кПа',[{label:'Q(t), кПа',borderColor:'#a3c43a',data:col(8)}],true);
+const lg=document.getElementById('phaseLegend');
+PH.forEach((p,i)=>{lg.innerHTML+=`<div class='ph'><span style='background:${COL[i%COL.length]}'></span><b>${p.a.toFixed(0)}–${p.b.toFixed(0)} с</b> &nbsp;${p.n}</div>`;});
+");
 
                 sb.AppendLine("</script></body></html>");
 

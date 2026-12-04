@@ -33,7 +33,7 @@ namespace DSTU.VTVL.Tests
         static int Main(string[] args)
         {
             Console.WriteLine("================================================================================");
-            Console.WriteLine("     🧪 АВТОМАТИЗИРОВАННЫЙ ТЕСТОВЫЙ КОМПЛЕКС ФИЗИЧЕСКОГО ЯДРА VTVL-30 / 180t     ");
+            Console.WriteLine("     ТЕСТЫ ФИЗИЧЕСКОГО ЯДРА VTVL-30     ");
             Console.WriteLine("     (ГОСТ 4401-81, J2, Кориолис, Саттон-Грейвс, Belly-Flop, Кельвин-Фойгт)      ");
             Console.WriteLine("================================================================================\n");
 
@@ -54,13 +54,13 @@ namespace DSTU.VTVL.Tests
             if (_failedCount == 0)
             {
                 Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine("✅ ВСЕ ФИЗИЧЕСКИЕ ТЕСТЫ УСПЕШНО ПРОЙДЕНЫ! ФИЗИКА МИРА СООТВЕТСТВУЕТ ТЗ.");
+                Console.WriteLine("Все тесты пройдены успешно.");
                 Console.ResetColor();
             }
             else
             {
                 Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine("❌ ИМЕЮТСЯ ПРОВАЛЕННЫЕ ТЕСТЫ.");
+                Console.WriteLine("Имеются проваленные тесты.");
                 Console.ResetColor();
             }
             Console.WriteLine("================================================================================");

@@ -26,7 +26,7 @@ namespace DSTU.VTVL.EditorTools
     /// </summary>
     public static class VTVLSceneBuilder
     {
-        [MenuItem("VTVL Simulator/🚀 Собрать кинематографическую 3D-сцену (AAA Visuals)", false, 1)]
+        [MenuItem("VTVL Simulator/Собрать 3D-сцену VTVL_MainFlight", false, 1)]
         public static void BuildCompleteFlightScene()
         {
             ProceduralTextureGenerator.ClearCache();
@@ -41,9 +41,7 @@ namespace DSTU.VTVL.EditorTools
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             SceneManager.SetActiveScene(scene);
 
-            // =========================================================
             // 1. ОСВЕЩЕНИЕ И СОЛНЦЕ
-            // =========================================================
             GameObject sunLightObj = new GameObject("Directional Light (Sun)");
             Light sunLight = sunLightObj.AddComponent<Light>();
             sunLight.type = LightType.Directional;
@@ -58,9 +56,7 @@ namespace DSTU.VTVL.EditorTools
             RenderSettings.ambientLight = new Color(0.32f, 0.40f, 0.52f);
             RenderSettings.skybox = null;
 
-            // =========================================================
             // 2. МНОГОБИОМНЫЙ ПРОЦЕДУРНЫЙ РЕЛЬЕФ МИРА (420x420 КМ + ПЛАТО)
-            // =========================================================
             GameObject terrainRoot = new GameObject("WorldTerrain_MultiBiome");
             WorldTerrainController terrainCtrl = terrainRoot.AddComponent<WorldTerrainController>();
             Shader terrainShader = Shader.Find("VTVL/BiomeTerrainStandard") ?? Shader.Find("Standard");
@@ -75,9 +71,7 @@ namespace DSTU.VTVL.EditorTools
             terrainMat = SaveOrUpdateMaterialAsset(terrainMat, "Assets/Materials/BiomeTerrain_Mat.mat");
             terrainCtrl.TerrainMaterial = terrainMat;
 
-            // =========================================================
             // 3. НЕПРЕРЫВНЫЙ СФЕРИЧЕСКИЙ ГОРИЗОНТ ПЛАНЕТЫ И ЗВЁЗДНОЕ ПОЛЕ
-            // =========================================================
             Mesh planetHorizonMesh = SaveOrUpdateMeshAsset(CreateCurvedPlanetHorizonMesh(2400000f, 80), "Assets/Materials/CurvedPlanetHorizon.asset");
             GameObject earthGlobe = new GameObject("Curved_Earth_Horizon_Globe");
             earthGlobe.transform.position = new Vector3((float)(RocketParameters.TargetPadX * 0.5), -450f, (float)(RocketParameters.TargetPadZ * 0.5));
@@ -125,9 +119,7 @@ namespace DSTU.VTVL.EditorTools
             atmoCtrl.CurvedEarthGlobe = earthGlobe;
             atmoCtrl.StarfieldSystem = starfieldPs;
 
-            // =========================================================
             // 4. СТАРТОВЫЙ КОМПЛЕКС PAD A (X = 0)
-            // =========================================================
             GameObject padGroup = new GameObject("LaunchComplex_PadA");
             padGroup.transform.position = Vector3.zero;
 
@@ -242,9 +234,7 @@ namespace DSTU.VTVL.EditorTools
             vShape.angle = 12f;
             ventObj.transform.rotation = Quaternion.Euler(-25f, -90f, 0f);
 
-            // =========================================================
             // 5. ЦЕЛЕВАЯ ПОСАДОЧНАЯ ПЛАТФОРМА PAD B (СЛУЧАЙНОЕ ПЛАТО МИРА)
-            // =========================================================
             float padBX = (float)RocketParameters.TargetPadX;
             float padBY = (float)RocketParameters.TargetPadY;
             float padBZ = (float)RocketParameters.TargetPadZ;
@@ -387,9 +377,7 @@ namespace DSTU.VTVL.EditorTools
                 new Color(0.10f, 0.95f, 0.60f, 0.30f));
             skyBeacon.GetComponent<Renderer>().sharedMaterial = skyBeaconMat;
 
-            // =========================================================
             // 6. ОРБИТАЛЬНЫЙ КОРАБЛЬ VTVL-ORBITAL (STARSHIP-CLASS)
-            // =========================================================
             GameObject rocketRoot = new GameObject("Rocket_VTVL_Orbital");
             rocketRoot.transform.position = new Vector3(0f, 24.7f, 0f); // Опоры на Y=0.0 стартового стола Pad A
 
@@ -618,9 +606,7 @@ namespace DSTU.VTVL.EditorTools
                 UnityEngine.Object.DestroyImmediate(footpad.GetComponent<Collider>());
             }
 
-            // =========================================================
             // 7. СИСТЕМЫ ЧАСТИЦ (VFX KENNEY CC0): ПЛАМЯ, ДИСКИ МАХА, ПЛАЗМА, RCS
-            // =========================================================
             // А. Сверхзвуковая струя двигателей (Kenney flame_01 Additive)
             GameObject plumeObj = new GameObject("VFX_MainEnginePlume");
             plumeObj.transform.SetParent(gimbalRoot.transform, false);
@@ -742,9 +728,7 @@ namespace DSTU.VTVL.EditorTools
             ParticleSystem rcsLeftPs = CreateRcsThrusterSystem("VFX_RcsLeft", rocketRoot.transform, new Vector3(-2.15f, 19.0f, 0f), Quaternion.Euler(0f, -90f, 0f), steamRend.sharedMaterial);
             ParticleSystem rcsRightPs = CreateRcsThrusterSystem("VFX_RcsRight", rocketRoot.transform, new Vector3(2.15f, 19.0f, 0f), Quaternion.Euler(0f, 90f, 0f), steamRend.sharedMaterial);
 
-            // =========================================================
             // 8. 3D-ТРАЕКТОРИЯ ПОЛЁТА (LINE RENDERER)
-            // =========================================================
             LineRenderer line = rocketRoot.AddComponent<LineRenderer>();
             line.useWorldSpace = true;
             line.startWidth = 1.4f;
@@ -756,9 +740,7 @@ namespace DSTU.VTVL.EditorTools
             line.sharedMaterial = lineMat;
             line.positionCount = 0;
 
-            // =========================================================
             // 9. МОСТ ФИЗИКИ И КОНТРОЛЛЕР ВИЗУАЛА
-            // =========================================================
             RocketPhysicsBridge bridge = rocketRoot.AddComponent<RocketPhysicsBridge>();
             TelemetryLogger logger = rocketRoot.AddComponent<TelemetryLogger>();
             logger.PhysicsBridge = bridge;
@@ -799,9 +781,7 @@ namespace DSTU.VTVL.EditorTools
 
             atmoCtrl.PhysicsBridge = bridge;
 
-            // =========================================================
             // 10. КИНЕМАТОГРАФИЧЕСКАЯ КАМЕРА
-            // =========================================================
             GameObject cameraObj = new GameObject("Main Camera");
             Camera cam = cameraObj.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
@@ -822,9 +802,7 @@ namespace DSTU.VTVL.EditorTools
             terrainCtrl.CameraFollow = follow;
             terrainCtrl.RebuildTerrainForActiveMission();
 
-            // =========================================================
             // 11. ИНТЕГРАЦИЯ ГРАФИЧЕСКОГО ХУДА HUD123 И МЕНЮ
-            // =========================================================
             string hudPrefabPath = "Assets/Prefabs/HUD_Canvas.prefab";
             GameObject hudPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(hudPrefabPath);
             if (hudPrefab != null)
@@ -863,9 +841,7 @@ namespace DSTU.VTVL.EditorTools
 
 
 
-            // =========================================================
             // 12. СОХРАНЕНИЕ АССЕТОВ МАТЕРИАЛОВ И СЦЕНЫ
-            // =========================================================
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             string scenePath = "Assets/Scenes/VTVL_MainFlight.unity";
@@ -876,12 +852,12 @@ namespace DSTU.VTVL.EditorTools
                 new EditorBuildSettingsScene("Assets/Scenes/HUD_SampleScene.unity", true)
             };
 
-            Debug.Log($"<color=lime>✅ Кинематографическая 3D-сцена VTVL-Orbital собрана: {scenePath}</color>");
+            Debug.Log($"<color=lime>Сцена VTVL_MainFlight собрана: {scenePath}</color>");
             if (!Application.isBatchMode)
             {
                 EditorUtility.DisplayDialog("VTVL-Orbital Симулятор обновлен!",
-                    "🚀 Собрана кинематографическая 3D-сцена орбитального корабля!\n\n" +
-                    "✨ Что добавлено:\n" +
+                    "Сцена VTVL_MainFlight собрана.\n\n" +
+                    "Состав сцены:\n" +
                     "• 50-метровый корабль Starship-класса со стальной обшивкой и черной термозащитой TPS\n" +
                     "• 4 подвижных закрылка-флэпа для режима Belly-Flop\n" +
                     "• Кластер из 6 двигателей Raptor с TVC-карданом и дисками Маха\n" +

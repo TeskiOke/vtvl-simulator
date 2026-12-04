@@ -70,6 +70,8 @@ FlightReport*.html
 !Unity_VTVL_Simulator/ProjectSettings/ProjectVersion.txt
 
 # Служебные скрипты и отчеты
+AGENT.md
+/Build/
 create_spec_docx.py
 PROJECT_OVERVIEW.md
 __pycache__/

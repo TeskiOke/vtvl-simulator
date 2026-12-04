@@ -81,9 +81,7 @@ namespace DSTU.VTVL.UnityAdapters
             RocketState s = PhysicsBridge.State;
             if (s == null) return;
 
-            // =========================================================
             // 1. ВЕРХНЯЯ ПАНЕЛЬ: ФАЗА ПОЛЁТА И СТАТУС
-            // =========================================================
             GUI.Box(new Rect(10, 10, 520, 75), "", _boxStyle);
             
             // Кнопка быстрого скрытия
@@ -96,18 +94,16 @@ namespace DSTU.VTVL.UnityAdapters
             GUI.Label(new Rect(20, 14, 450, 28), $"ФАЗА: {s.FlightPhase.ToUpper()}{warpTag}", _phaseStyle);
 
             string statusSub = s.IsLanded
-                ? "🏆 УСПЕШНАЯ ПОСАДКА НА БАРЖУ B! (Touchdown: PASS)"
+                ? "УСПЕШНАЯ ПОСАДКА НА ПЛОЩАДКУ B (PASS)"
                 : (s.IsCrashed ? $"💥 АВАРИЯ: {s.CrashReason}" : $"Дальность до баржи B: {Math.Abs(RocketParameters.PadB_X - s.PosX) / 1000.0:F2} км");
             GUI.Label(new Rect(20, 46, 480, 25), statusSub, s.IsCrashed ? _alertStyle : _telemetryStyle);
 
-            // =========================================================
             // 2. ЛЕВАЯ ПАНЕЛЬ: ТЕЛЕМЕТРИЯ (СВОРАЧИВАЕМАЯ)
-            // =========================================================
             int telemHeight = FoldTelemetry ? 35 : 368;
             GUI.Box(new Rect(10, 95, 360, telemHeight), "", _boxStyle);
 
             // Заголовок и кнопка свернуть
-            GUI.Label(new Rect(20, 100, 280, 22), "📊 ТЕЛЕМЕТРИЯ (КЕЙС 8.1)", _headerStyle);
+            GUI.Label(new Rect(20, 100, 280, 22), "ТЕЛЕМЕТРИЯ", _headerStyle);
             if (GUI.Button(new Rect(325, 100, 35, 20), FoldTelemetry ? "▼" : "▲", _btnStyle))
             {
                 FoldTelemetry = !FoldTelemetry;
@@ -134,7 +130,7 @@ namespace DSTU.VTVL.UnityAdapters
                 DrawMetric("Остаток топлива:", $"{s.Fuel:F0} кг ({fuelPct:F1}%)", ref yOffset, step);
 
                 // Раздельное отображение перегрузки и ускорения
-                string gDesc = s.GForce < 0.05 ? "(0g невесомость)" : (s.GForce > 3.0 ? "🔥 ТОРМОЖЕНИЕ" : "");
+                string gDesc = s.GForce < 0.05 ? "(0g невесомость)" : (s.GForce > 3.0 ? "ТОРМОЖЕНИЕ" : "");
                 DrawMetric("Перегрузка (G-Force):", $"{s.GForce:F2} g  {gDesc}", ref yOffset, step);
                 DrawMetric("Ускорение свободн. |a|:", $"{s.KinematicAccel:F1} м/с²", ref yOffset, step);
 
@@ -142,15 +138,13 @@ namespace DSTU.VTVL.UnityAdapters
                 DrawMetric("Режим маршевой ДУ:", thrText, ref yOffset, step);
             }
 
-            // =========================================================
             // 3. ПРАВАЯ ПАНЕЛЬ: УПРАВЛЕНИЕ И TIMEWARP
-            // =========================================================
             int ctrlWidth = 260;
             int ctrlX = Screen.width - ctrlWidth - 10;
             int ctrlHeight = FoldControls ? 35 : 305;
             GUI.Box(new Rect(ctrlX, 10, ctrlWidth, ctrlHeight), "", _boxStyle);
 
-            GUI.Label(new Rect(ctrlX + 10, 15, 190, 22), "⚙️ УПРАВЛЕНИЕ", _headerStyle);
+            GUI.Label(new Rect(ctrlX + 10, 15, 190, 22), "УПРАВЛЕНИЕ", _headerStyle);
             if (GUI.Button(new Rect(ctrlX + 215, 15, 35, 20), FoldControls ? "▼" : "▲", _btnStyle))
             {
                 FoldControls = !FoldControls;
@@ -178,7 +172,7 @@ namespace DSTU.VTVL.UnityAdapters
                 }
                 btnY += 34;
 
-                string reportBtnText = ShowFlightReport ? "📈 ЗАКРЫТЬ ОТЧЁТ (G)" : "📈 ОТЧЁТ И ГРАФИКИ (G)";
+                string reportBtnText = ShowFlightReport ? "ЗАКРЫТЬ ОТЧЁТ (G)" : "ОТЧЁТ И ГРАФИКИ (G)";
                 if (GUI.Button(new Rect(ctrlX + 10, btnY, 240, 28), reportBtnText))
                 {
                     ShowFlightReport = !ShowFlightReport;
@@ -212,14 +206,12 @@ namespace DSTU.VTVL.UnityAdapters
                 GUI.backgroundColor = prevBg;
             }
 
-            // =========================================================
             // 4. ПАНЕЛЬ ПОДСКАЗОК ПО КЛАВИШАМ (СВОРАЧИВАЕМАЯ СНИЗУ СПРАВА)
-            // =========================================================
             int keyHeight = FoldKeybinds ? 35 : 258;
             int keyY = Screen.height - keyHeight - 10;
             GUI.Box(new Rect(ctrlX, keyY, ctrlWidth, keyHeight), "", _boxStyle);
 
-            GUI.Label(new Rect(ctrlX + 10, keyY + 6, 190, 22), "⌨️ ГОРЯЧИЕ КЛАВИШИ", _headerStyle);
+            GUI.Label(new Rect(ctrlX + 10, keyY + 6, 190, 22), "ГОРЯЧИЕ КЛАВИШИ", _headerStyle);
             if (GUI.Button(new Rect(ctrlX + 215, keyY + 6, 35, 20), FoldKeybinds ? "▲" : "▼", _btnStyle))
             {
                 FoldKeybinds = !FoldKeybinds;
@@ -242,9 +234,7 @@ namespace DSTU.VTVL.UnityAdapters
                 DrawKeyRow("R", "Сброс на стартовый стол A", ref ky, kstep, ctrlX);
             }
 
-            // =========================================================
             // 5. МОДАЛЬНОЕ ОКНО: ОТЧЁТ ПОЛЁТА И АНАЛИТИКА ГРАФИКОВ (G)
-            // =========================================================
             if (ShowFlightReport)
             {
                 DrawFlightReportWindow();
@@ -261,7 +251,7 @@ namespace DSTU.VTVL.UnityAdapters
             GUI.Box(new Rect(winX, winY, winW, winH), "", _boxStyle);
 
             // Шапка отчёта
-            GUI.Label(new Rect(winX + 20, winY + 12, winW - 100, 26), "📊 ОФИЦИАЛЬНЫЙ ОТЧЁТ ПОЛЁТА И КРИВЫЕ ТРАЕКТОРИИ (VTVL-30)", _phaseStyle);
+            GUI.Label(new Rect(winX + 20, winY + 12, winW - 100, 26), "ОТЧЁТ ПОЛЁТА И ГРАФИКИ (VTVL-30)", _phaseStyle);
             if (GUI.Button(new Rect(winX + winW - 55, winY + 12, 40, 24), "X", _btnStyle))
             {
                 ShowFlightReport = false;
@@ -308,7 +298,7 @@ namespace DSTU.VTVL.UnityAdapters
             Rect tableBox = new Rect(tableX, contentY, rightW, contentH);
             GUI.Box(tableBox, "", _boxStyle);
 
-            GUI.Label(new Rect(tableX + 10, contentY + 6, rightW - 20, 20), $"📋 ПОСЕКУНДНЫЙ ЖУРНАЛ ({logger.SecondBySecondLog.Count} СЕК)", _headerStyle);
+            GUI.Label(new Rect(tableX + 10, contentY + 6, rightW - 20, 20), $"ПОСЕКУНДНЫЙ ЖУРНАЛ ({logger.SecondBySecondLog.Count} СЕК)", _headerStyle);
 
             // Заголовки колонок
             float thY = contentY + 28;

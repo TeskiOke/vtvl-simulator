@@ -13,7 +13,7 @@ namespace DSTU.VTVL.EditorTools
     /// </summary>
     public static class FlightTestRunner
     {
-        [MenuItem("VTVL Simulator/🧪 Запустить проверочный тест полёта (Fast Sim)", false, 2)]
+        [MenuItem("VTVL Simulator/Запустить тест полёта (Fast Sim)", false, 2)]
         public static void RunFastFlightSimulation()
         {
             RocketParameters.ActiveDifficulty = SimulationDifficulty.Normal;
@@ -64,9 +64,9 @@ namespace DSTU.VTVL.EditorTools
                 }
             }
 
-            Debug.Log($"<color=lime>✅ ТЕСТ ЗАВЕРШЕН: {logger.MissionResult}</color>");
-            Debug.Log($"📊 Итоги полёта: Время = {logger.FlightDuration:F1} с | H_max = {logger.MaxAltitudeKm:F2} км | V_max = {logger.MaxSpeedMs:F1} м/с | Q_тепл_max = {logger.MaxHeatFluxKW:F1} кВт/м² | T_обш_max = {logger.MaxSkinTempC:F0} °C | Сжатие опор = {state.LegStroke * 100.0:F1} см | Vy_touchdown = {logger.TouchdownVy:F2} м/с | Ошибка баржи = {logger.BargeDistanceError:F1} м | Топлива сожжено = {logger.FuelBurned:F0} кг");
-            Debug.Log($"📈 Записано посекундных срезов: {logger.SecondBySecondLog.Count}");
+            Debug.Log($"<color=lime>ТЕСТ ЗАВЕРШЕН: {logger.MissionResult}</color>");
+            Debug.Log($"Итоги полёта: Время = {logger.FlightDuration:F1} с | H_max = {logger.MaxAltitudeKm:F2} км | V_max = {logger.MaxSpeedMs:F1} м/с | Q_тепл_max = {logger.MaxHeatFluxKW:F1} кВт/м² | T_обш_max = {logger.MaxSkinTempC:F0} °C | Сжатие опор = {state.LegStroke * 100.0:F1} см | Vy_touchdown = {logger.TouchdownVy:F2} м/с | Ошибка баржи = {logger.BargeDistanceError:F1} м | Топлива сожжено = {logger.FuelBurned:F0} кг");
+            Debug.Log($"Записано посекундных срезов: {logger.SecondBySecondLog.Count}");
 
             GameObject.DestroyImmediate(runnerObj);
         }
